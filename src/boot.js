@@ -1,6 +1,8 @@
 // 入口：?scene=ice 直接进冰原（调试用），否则从窗前开始
 const q = new URLSearchParams(location.search);
-if (q.get('scene') === 'greet') {
+if (q.has('gb')) {
+  import('./greybox/main.js').then(m => m.startGreybox());
+} else if (q.get('scene') === 'greet') {
   document.getElementById('stage').style.display = 'none';
   document.body.style.background = '#05080b';
   import('./art/greeting.js').then(m => m.showGreeting());
