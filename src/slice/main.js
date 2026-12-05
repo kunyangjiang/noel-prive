@@ -263,7 +263,7 @@ export function startSlice() {
     $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
   };
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
-  $('.sl-again').onclick = () => { $('.sl-end').classList.remove('on'); interior.inner.remove(finale.group); mode = 'play'; lampPos = { x: 195, y: 212 }; startSeg(0); };
+  $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); interior.inner.remove(finale.group); mode = 'play'; lampPos = { x: 195, y: 212 }; startSeg(0); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);
   function segDots() {
     $('.sl-dots').innerHTML = SEGS.map((s, i) => `<i class="${i === segI ? 'on' : i < segI ? 'past' : ''}" data-i="${i}"></i>`).join('');
@@ -456,6 +456,7 @@ export function injectCss() {
   @keyframes slh{0%{transform:translateX(-30px)}50%{transform:translateX(60px)}100%{transform:translateX(-30px)}}
   .sl-end{position:absolute;left:0;right:0;bottom:calc(36px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;opacity:0;transition:opacity 2s;pointer-events:none}
   .sl-end.on{opacity:1}.sl-end.on button{pointer-events:auto}
+  .sl-end:not(.on) button{pointer-events:none!important}`/* 结束卡没出现时，它的按钮不能被点到（按钮正好在底座的位置，会误触回到第一段） */ + `
   .sl-end div{font-size:17px}.sl-end small{color:#9aa3b0;font-size:12px}
   .sl-end button{margin-top:6px;padding:9px 22px;border:1px solid rgba(255,217,138,.55)!important;border-radius:20px;color:#ece6da;font-size:14px}
   `;
