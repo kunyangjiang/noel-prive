@@ -11,7 +11,8 @@ void main(){ vUv = vec2(aPos.x*.5+.5, .5-aPos.y*.5); gl_Position = vec4(aPos,0.,
 const FS = `
 precision mediump float;
 varying vec2 vUv;
-uniform sampler2D uBase, uReveal, uMask;
+uniform sampler2D uBase, uReveal, uMask, uKindle;
+uniform vec4 uKRect;             // 余光图覆盖的设计坐标区域：x, y, w, h
 uniform vec4 uView;              // 可见区域（设计坐标）：x, y, w, h
 uniform vec4 uL[${MAX_LIGHTS}];  // x, y, 半径, 强度（设计坐标）
 uniform int uN;
@@ -46,6 +47,10 @@ void main(){
   }
   // 画框在窗外：只受一点掠射光，主要靠室内环境光
   L *= mix(0.12, 1.0, win);
+  // 余光：被火走过的地方留下的暖，持续存在，让整扇窗一点点亮起来
+  vec2 kuv = (p - uKRect.xy) / uKRect.zw;
+  float inK = step(0.0, kuv.x) * step(kuv.x, 1.0) * step(0.0, kuv.y) * step(kuv.y, 1.0);
+  L += texture2D(uKindle, kuv).r * 0.75 * inK * win;
 
   vec3 ambWin = uAmb * vec3(0.52, 0.66, 0.95);       // 窗内：月色，冷
   vec3 ambFrame = uFrameAmb * vec3(1.0, 0.86, 0.66); // 画框：室内的暖
@@ -91,10 +96,11 @@ export function createCompositor(canvas) {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   const U = {};
-  ['uBase','uReveal','uMask','uView','uL','uN','uAmb','uFrameAmb','uTime'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
-  gl.uniform1i(U.uBase, 0); gl.uniform1i(U.uReveal, 1); gl.uniform1i(U.uMask, 2);
+  ['uBase','uReveal','uMask','uKindle','uKRect','uView','uL','uN','uAmb','uFrameAmb','uTime'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+  gl.uniform1i(U.uBase, 0); gl.uniform1i(U.uReveal, 1); gl.uniform1i(U.uMask, 2); gl.uniform1i(U.uKindle, 3);
+  gl.uniform4f(U.uKRect, 0, 0, 1, 1);
 
-  const tex = [0, 1, 2].map(unit => {
+  const tex = [0, 1, 2, 3].map(unit => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -116,6 +122,7 @@ export function createCompositor(canvas) {
       gl.bindTexture(gl.TEXTURE_2D, tex[unit]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     },
+    setKindleRect(x, y, w, h) { gl.uniform4f(U.uKRect, x, y, w, h); },
     draw({ view, lights, amb, frameAmb, time }) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       const n = Math.min(lights.length, MAX_LIGHTS);

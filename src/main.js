@@ -1,8 +1,10 @@
-// 光照原型：第一乐章（点灯、带光显影）+ 蜡烛传光的最小验证。
+// 第一乐章（点灯、带光显影）+ 第二乐章（传光：蜡烛 → 金带上的火星 → 草编星连锁；星坠 → 花环）
 import { W, H } from './art/palette.js';
-import { build, CANDLES, LANTERN_HOME } from './art/scene.js';
+import { build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, bandOf } from './art/scene.js';
 import { createCompositor } from './gl/compositor.js';
-import { createLantern, createCandleFlames } from './art/overlay.js';
+import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint } from './art/overlay.js';
+import { createKindle } from './kindle.js';
+import { createAudio } from './audio.js';
 
 const q = new URLSearchParams(location.search);
 const DEBUG = q.has('debug');
@@ -14,6 +16,8 @@ if (DEBUG) dbg.hidden = false;
 
 const comp = createCompositor(canvas);
 if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no webgl'); }
+const kindle = createKindle(comp);
+const audio = createAudio();
 
 /* ---------- 尺寸与栅格化 ---------- */
 // 构图固定在 390×844 的设计坐标里；屏幕更宽或更高时，画框向外延展填满屏幕。
@@ -63,17 +67,108 @@ let ready = false, rasterMs = 0;
 let resizeTimer = 0;
 addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(layout, 150); });
 
-/* ---------- 状态 ---------- */
-const lantern = { x: LANTERN_HOME.x, y: LANTERN_HOME.y, tx: LANTERN_HOME.x, ty: LANTERN_HOME.y, vx: 0, swing: 0, swingV: 0, lit: 0, on: false };
-const candles = CANDLES.map(c => ({ ...c, level: 0, on: false, phase: Math.random() * 100 }));
-let amb = 0.30, frameAmb = 0.20;
+/* ---------- 路径：火星沿着走 ---------- */
+function makePath(pts) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const len = cum[cum.length - 1];
+  return {
+    len,
+    at(d) {
+      d = Math.max(0, Math.min(len, d));
+      let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
+      const u = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]);
+      return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u];
+    },
+  };
+}
+const arcPts = (a0, a1, R = GARLAND.R) => {
+  const out = [], n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 3));
+  for (let i = 0; i <= n; i++) {
+    const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180;
+    out.push([GARLAND.cx + Math.cos(a) * R, GARLAND.cy + Math.sin(a) * R]);
+  }
+  return out;
+};
 
-if (q.has('lit')) { lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5; }
-if (q.has('lx')) { lantern.x = lantern.tx = +q.get('lx'); lantern.y = lantern.ty = +q.get('ly'); }
-if (q.has('all')) candles.forEach(c => { c.on = true; c.level = 1; });
+/* ---------- 状态 ---------- */
+const lantern = { x: LANTERN_HOME.x, y: LANTERN_HOME.y, tx: LANTERN_HOME.x, ty: LANTERN_HOME.y, swing: 0, swingV: 0, lit: 0, on: false };
+const candles = CANDLES.map(c => ({ ...c, level: 0, on: false, phase: Math.random() * 100 }));
+const straws = STRAWS.map(([x, y, A]) => ({ x, y, A, on: false, level: 0, phase: Math.random() * 10 }));
+const drops = DROPS.map(d => ({ ...d, on: false, level: 0, phase: Math.random() * 10 }));
+const sparks = [];
+const timers = [];
+let amb = 0.30, frameAmb = 0.20;
+let idle = 0, noteStep = 0, now = 0;
+let garlandMeet = 0;       // 两边的光在蝴蝶结下汇合的次数
+let movementII = false;    // 第二乐章是否完成
+const later = (sec, fn) => timers.push({ at: now + sec, fn });
 
 const lanternView = createLantern(over);
 const flameViews = createCandleFlames(over, candles);
+const strawViews = createTwinkles(over, straws.map(s => [s.x, s.y, s.A * 1.15]));
+const dropViews = createTwinkles(over, drops.map(d => [d.x, d.sy, d.A * 1.2]));
+const sparkView = createSparkPool(over);
+const glint = createGlint(over);
+
+function ring(vel = 1) { audio.bell(noteStep % 9, vel); noteStep++; }
+function progress() {
+  const n = candles.filter(c => c.on).length + straws.filter(s => s.on).length + drops.filter(d => d.on).length;
+  return n / (candles.length + straws.length + drops.length);
+}
+function touched() {
+  idle = 0;
+  audio.setLevel(1 + 2 * progress());
+}
+
+function launch(points, { speed = 140, onEnd } = {}) {
+  sparks.push({ path: makePath(points), d: 0, speed, tail: [], onEnd, end: 0 });
+}
+
+function lightCandle(c) {
+  c.on = true; touched(); ring(1);
+  kindle.paint(c.x, c.y - c.h, 30, .5);
+  // 火从烛座出发，沿金带分两路：一路去枝梢，一路回主干
+  const band = bandOf(c.tier, c.s);
+  later(.35, () => {
+    launch(band.slice(c.k));
+    launch(band.slice(0, c.k + 1).reverse());
+  });
+}
+
+function lightStraw(s) {
+  if (s.on) return;
+  s.on = true; touched(); ring(.8);
+  s.grow = 0;
+  // 连锁：稍后把火递给近旁还没亮的草编星
+  later(.55, () => {
+    straws.forEach(o => {
+      if (o.on || o.pending || Math.hypot(o.x - s.x, o.y - s.y) > 96) return;
+      o.pending = true;
+      const mx = (s.x + o.x) / 2, my = (s.y + o.y) / 2 - 14;
+      launch([[s.x, s.y], [mx, my], [o.x, o.y]], { speed: 110, onEnd: () => lightStraw(o) });
+    });
+  });
+}
+
+function lightDrop(d, i) {
+  d.on = true; touched(); ring(1.1);
+  kindle.paint(d.x, d.sy, 26, .55);
+  // 火沿着垂线爬上花环，再沿拱分两路：一路去蝴蝶结下（270°），一路去拱脚
+  const up = [[d.x, d.sy], [d.x, d.y]];
+  const toTop = arcPts(d.ang, 270), toFoot = arcPts(d.ang, i === 0 ? GARLAND.from : GARLAND.to);
+  launch(up, { speed: 90, onEnd: () => {
+    launch(toTop, { speed: 120, onEnd: () => {
+      garlandMeet++;
+      if (garlandMeet === 2) { audio.bell(4, 1.1); audio.bell(6, .8, .12); audio.bell(8, .6, .26); kindle.paint(195, 80, 40, .6); }
+    } });
+    launch(toFoot, { speed: 120 });
+  } });
+}
+
+/* ---------- 调试捷径 ---------- */
+if (q.has('lit')) { lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5; }
+if (q.has('lx')) { lantern.x = lantern.tx = +q.get('lx'); lantern.y = lantern.ty = +q.get('ly'); }
 
 // 灯笼只能在窗内移动（拱形）
 function clampToWindow(x, y) {
@@ -91,9 +186,13 @@ function toDesign(e) {
   return [view.x + (e.clientX - r.left) / r.width * view.w, view.y + (e.clientY - r.top) / r.height * view.h];
 }
 stage.addEventListener('pointerdown', e => {
+  audio.unlock();
   const [x, y] = toDesign(e);
   const near = Math.hypot(x - lantern.x, y - lantern.y) < 44;
-  if (!lantern.on) { if (near) lantern.on = true; return; }
+  if (!lantern.on) {
+    if (near) { lantern.on = true; audio.ignite(); audio.setLevel(1); idle = 0; }
+    return;
+  }
   // 手指会挡住灯笼：触屏时让灯笼挂在手指上方
   const off = e.pointerType === 'touch' ? -54 : 0;
   drag = { id: e.pointerId, off, dx: near ? lantern.x - x : 0, dy: near ? lantern.y - y - off : 0 };
@@ -111,11 +210,15 @@ stage.addEventListener('pointercancel', end);
 
 /* ---------- 循环 ---------- */
 const flick = (t, ph) => (Math.sin(t * 9.1 + ph) * .5 + Math.sin(t * 13.7 + ph * 1.7) * .3 + Math.sin(t * 23.3 + ph * 2.3) * .2) * .5 + .5;
-let last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 0, worst = 0;
-function frame(now) {
+const ease = x => x * x * (3 - 2 * x);
+let last = performance.now(), fpsAcc = 0, fpsN = 0, worst = 0;
+function frame(ms) {
   requestAnimationFrame(frame);
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
-  const t = now / 1000;
+  const dt = Math.min(.05, (ms - last) / 1000); last = ms;
+  now = ms / 1000;
+  const t = now;
+
+  for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= now) { const f = timers[i].fn; timers.splice(i, 1); f(); }
 
   // 灯笼：跟随目标，有重量；摆动是一根弹簧
   const px = lantern.x;
@@ -125,8 +228,7 @@ function frame(now) {
   const vx = (lantern.x - px) / Math.max(dt, 1e-3);
   const target = Math.max(-20, Math.min(20, -vx * .05));
   lantern.swingV += ((target - lantern.swing) * 70 - lantern.swingV * 5) * dt;
-  lantern.swing += lantern.swingV * dt;
-  lantern.swing = Math.max(-24, Math.min(24, lantern.swing));
+  lantern.swing = Math.max(-24, Math.min(24, lantern.swing + lantern.swingV * dt));
 
   if (lantern.on) {
     lantern.lit = Math.min(1, lantern.lit + dt / 1.2);
@@ -134,26 +236,88 @@ function frame(now) {
     frameAmb += (.5 - frameAmb) * dt * .6;
   }
   const lf = flick(t, 0);
+  const hot = lantern.lit > .9;
 
-  // 传光：灯笼靠近烛芯即点燃
-  for (const c of candles) {
-    if (!c.on && lantern.lit > .9 && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 24) c.on = true;
-    if (c.on) c.level = Math.min(1, c.level + dt / .7);
+  // 灯笼碰到的东西被点燃
+  if (hot) {
+    for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 24) lightCandle(c);
+    straws.forEach(s => { if (!s.on && Math.hypot(s.x - lantern.x, s.y - lantern.y) < 22) lightStraw(s); });
+    drops.forEach((d, i) => { if (!d.on && Math.hypot(d.x - lantern.x, d.sy - lantern.y) < 26) lightDrop(d, i); });
+  }
+  for (const c of candles) if (c.on) c.level = Math.min(1, c.level + dt / .7);
+  for (const s of straws) if (s.on) {
+    s.level = Math.min(1, s.level + dt / .6);
+    if (s.grow < 1) { s.grow = Math.min(1, s.grow + dt / .8); kindle.paint(s.x, s.y, 14 + 18 * s.grow, .5 * s.grow); }
+  }
+  for (const d of drops) if (d.on) d.level = Math.min(1, d.level + dt / .6);
+
+  // 火星：前进、留下余光、点燃路过的草编星
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    if (s.d < s.path.len) {
+      s.d += s.speed * dt;
+      const [x, y] = s.path.at(s.d);
+      s.x = x; s.y = y;
+      s.tail.push([x, y]); if (s.tail.length > 9) s.tail.shift();
+      kindle.paint(x, y, 15, .4);
+      straws.forEach(o => { if (!o.on && Math.hypot(o.x - x, o.y - y) < 20) lightStraw(o); });
+      if (s.d >= s.path.len && s.onEnd) s.onEnd();
+    } else {
+      s.end += dt / .35; s.tail.shift();
+      if (s.end >= 1) sparks.splice(i, 1);
+    }
   }
 
-  const ease = x => x * x * (3 - 2 * x);
-  const lights = [[lantern.x, lantern.y - 2, 235, 1.2 * ease(lantern.lit) * (.9 + .1 * lf)]];
-  candles.forEach((c, i) => {
-    if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]);
-  });
+  // 第二乐章完成：蜡烛全亮、两枚星坠都亮、花环在蝴蝶结下汇合
+  if (!movementII && candles.every(c => c.on) && drops.every(d => d.on) && garlandMeet >= 2) {
+    movementII = true;
+    audio.setLevel(3);
+  }
 
+  // 提示：闲置一会儿，离灯笼最近的、还没点亮的东西轻轻闪
+  if (lantern.on) idle += dt;
+  let hint = null;
+  if (hot && idle > 6) {
+    const cand = [
+      ...candles.filter(c => !c.on).map(c => [c.x, c.y - c.h - 3]),
+      ...drops.filter(d => !d.on).map(d => [d.x, d.sy]),
+    ];
+    if (!cand.length && movementII) cand.push([195, 146]);    // 下一步：顶星（第三乐章）
+    let best = Infinity;
+    cand.forEach(p => { const dd = Math.hypot(p[0] - lantern.x, p[1] - lantern.y); if (dd < best) { best = dd; hint = p; } });
+  }
+  const pulse = Math.max(0, Math.sin(t * 2.4));
+  glint.update(hint ? hint[0] : 0, hint ? hint[1] : 0, hint ? pulse * Math.min(1, (idle - 6) / 1.5) : 0, t);
+
+  // 光源（上限 8）：灯笼、蜡烛、最多三粒火星
+  const lights = [[lantern.x, lantern.y - 2, 235, 1.2 * ease(lantern.lit) * (.9 + .1 * lf)]];
+  candles.forEach(c => { if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]); });
+  sparks.filter(s => s.d < s.path.len).slice(0, 8 - lights.length).forEach(s => lights.push([s.x, s.y, 48, .55]));
+
+  kindle.flush();
   if (ready) comp.draw({ view, lights, amb, frameAmb, time: t });
   lanternView.update({ x: lantern.x, y: lantern.y, swing: lantern.swing, lit: ease(lantern.lit), flick: lf, hint: .5 + .5 * Math.sin(t * 2.2) });
   candles.forEach((c, i) => flameViews[i].update(ease(c.level), flick(t, c.phase)));
+  straws.forEach((s, i) => strawViews[i].update(ease(s.level), t, s.phase));
+  drops.forEach((d, i) => dropViews[i].update(ease(d.level), t, d.phase));
+  sparkView.update(sparks.map(s => ({ x: s.x ?? 0, y: s.y ?? 0, tail: s.tail, a: 1 - s.end })));
 
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);
-    if (fpsAcc > .5) { fps = fpsN / fpsAcc; dbg.textContent = `${fps.toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length}`; fpsAcc = 0; fpsN = 0; worst = 0; }
+    if (fpsAcc > .5) {
+      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''}`;
+      fpsAcc = 0; fpsN = 0; worst = 0;
+    }
   }
 }
+
+// 调试：把整个第二乐章自动走一遍（?autoii）
+if (q.has('autoii')) {
+  lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5;
+  setTimeout(() => {
+    candles.forEach((c, i) => later(i * 1.2, () => lightCandle(c)));
+    drops.forEach((d, i) => later(5 + i * 1.5, () => lightDrop(d, i)));
+  }, 300);
+}
+
 layout().then(() => requestAnimationFrame(frame));

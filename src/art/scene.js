@@ -87,15 +87,31 @@ const BOUGHS = (() => {
   return list;
 })();
 
+const findBough = (tier, s) => BOUGHS.find(o => o.tier === tier && o.s === s);
+/** 枝上缘的金带（从主干到梢），火星沿它走 */
+export const bandOf = (tier, s) => { const o = findBough(tier, s); return [...o.b.top, o.b.tip]; };
+
 /* ---------- 可点亮的蜡烛：立在枝的上缘 ---------- */
 // [层, 左右, 上缘采样点 0–10]
 const CANDLE_SPOTS = [[3, 1, 7], [6, -1, 6], [8, 1, 6], [10, -1, 7]];
 export const CANDLES = CANDLE_SPOTS.map(([tier, s, k]) => {
-  const bg = BOUGHS.find(o => o.tier === tier && o.s === s);
-  const [x, y] = bg.b.top[k];
-  return { x: +x.toFixed(1), y: +(y - 1).toFixed(1), h: 9 + (tier % 3) };
+  const [x, y] = findBough(tier, s).b.top[k];
+  return { x: +x.toFixed(1), y: +(y - 1).toFixed(1), h: 9 + (tier % 3), tier, s, k };
 });
 export const LANTERN_HOME = { x: 100, y: 690 };
+
+/* ---------- 草编星：会被火星点燃 ---------- */
+export const STRAWS = [[228,330,5],[156,372,4],[284,452,6],[110,462,4.5],[200,420,3.6],[246,560,5.2],[142,560,4.4]];
+
+/* ---------- 拱沿花环与两枚星坠 ---------- */
+export const GARLAND = { cx: 195, cy: 215, R: 139, from: 188, to: 352 };
+export const DROPS = [[222, 58], [318, 50]].map(([a, len], k) => {
+  const r = a * Math.PI / 180, x = GARLAND.cx + Math.cos(r) * (GARLAND.R - 4), y = GARLAND.cy + Math.sin(r) * (GARLAND.R - 4);
+  return { ang: a, x, y, len, sy: y + len + 7, A: 6.5 + k * .8 };
+});
+
+/* ---------- 藏在枝上的小鸟：只在光里看得见 ---------- */
+const BIRD = (() => { const [x, y] = findBough(5, -1).b.top[6]; return { x, y: y + .6 }; })();
 
 /* ---------- 手绘单元：一小枝冷杉 ---------- */
 const NEEDLES = [[3,5.2,-52],[6,5.8,-48],[9,5.6,-46],[12,4.9,-44],[15,3.8,-40],[3.6,4.6,48],[6.8,5.2,46],[10,4.8,44],[13.2,3.9,40],[16.4,2.8,36]];
@@ -211,7 +227,7 @@ function tree(g) {
     if (k % 2 === 0) el(g, 'path', { d: `M${x-r},${y} L${x+r},${y} M${x},${y-r} L${x},${y+r}`, stroke: INK, 'stroke-width': .7 });
   });
   // 草编星
-  [[228,330,5],[156,372,4],[284,452,6],[110,462,4.5],[200,420,3.6],[246,560,5.2],[142,560,4.4]].forEach(([x, y, A], k) => {
+  STRAWS.forEach(([x, y, A], k) => {
     el(g, 'line', { x1: x, y1: y-A-8, x2: x, y2: y-A, stroke: GL, 'stroke-width': .5 });
     for (let j = 0; j < 8; j++) {
       const r = (j * 45 + (k % 2 ? 22.5 : 0)) * Math.PI / 180, L = j % 2 ? A * .6 : A;
@@ -246,19 +262,30 @@ function revealed(g) {
     const n = Math.round(w / 13);
     for (let j = 1; j < n; j++) { const t = j / n, [x, y] = b.P(t); el(g, 'circle', { cx: x, cy: y + th * .18 * (1 - t), r: 1.05, fill: GL }); }
   });
+  // 花环里的小果：朱红与亮金交替，只有被光走过才看得见
+  const { cx, cy, R } = GARLAND;
+  for (let a = 191.2, i = 0; a <= 349; a += 6.4, i++) {
+    if (i % 2) continue;
+    const r = a * Math.PI / 180, rr = R + (i % 4 ? 4.5 : -4);
+    el(g, 'circle', { cx: cx + Math.cos(r) * rr, cy: cy + Math.sin(r) * rr, r: 1.35, fill: i % 4 ? VERM : GL });
+  }
+  // 小鸟：一笔金色剪影，面朝主干
+  const bg = el(g, 'g', { transform: `translate(${BIRD.x},${BIRD.y}) scale(1.15)` });
+  el(bg, 'path', { d: 'M4,-9 C2,-11.5 -1.5,-11 -3,-8.5 C-6,-7.5 -9,-5 -12,-2 L-9.5,-2.5 C-7,-1 -3,0 0,-1.5 C3,-3 4.5,-5.5 4.8,-7.2 L7.5,-7.8 Z', fill: G, stroke: GL, 'stroke-width': .5, 'stroke-linejoin': 'round' });
+  el(bg, 'path', { d: 'M-5.5,-6 C-3.5,-4 -.5,-3.6 1.4,-4.4', fill: 'none', stroke: GD, 'stroke-width': .7 });
+  el(bg, 'circle', { cx: 2.2, cy: -8.4, r: .65, fill: INK });
+  el(bg, 'path', { d: 'M-1.2,-1.2 L-1.6,1.4 M.6,-1.4 L.6,1.4', stroke: GD, 'stroke-width': .6 });
 }
 
 function garland(g) {
-  const cx = 195, cy = 215, R = 139;
+  const { cx, cy, R } = GARLAND;
   for (let a = 188; a <= 352; a += 6.4) {
     const r = a * Math.PI / 180, wob = ((a * 37) % 7 - 3) * .6;
     sprig(g, cx + Math.cos(r) * R, cy + Math.sin(r) * R, a + 90 + wob + ((a | 0) % 2 ? 14 : -14), .78 + ((a * 13) % 5) * .04, (a | 0) % 2 ? 1 : -1, G, 1);
   }
-  [[222, 58], [318, 50]].forEach(([a, len], k) => {
-    const r = a * Math.PI / 180, x = cx + Math.cos(r) * (R - 4), y = cy + Math.sin(r) * (R - 4);
+  DROPS.forEach(({ x, y, len, sy, A }) => {
     el(g, 'line', { x1: x, y1: y, x2: x, y2: y + len, stroke: GL, 'stroke-width': .55 });
     [.3, .55, .78].forEach(f => el(g, 'circle', { cx: x, cy: y + len * f, r: 1.1, fill: G }));
-    const sy = y + len + 7, A = 6.5 + k * .8;
     [[0,-1],[1,0],[0,1],[-1,0]].forEach(([dx, dy]) => el(g, 'line', { x1: x, y1: sy, x2: x + dx * A, y2: sy + dy * A, stroke: GL, 'stroke-width': 1.3, 'stroke-linecap': 'round' }));
     [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dx, dy]) => el(g, 'line', { x1: x, y1: sy, x2: x + dx * A * .45, y2: sy + dy * A * .45, stroke: G, 'stroke-width': .9 }));
   });
