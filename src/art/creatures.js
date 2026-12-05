@@ -99,7 +99,7 @@ export function createBird(layer, audio) {
 }
 
 /* ---------- 猫 ---------- */
-export const CAT = { x: 302, y: 713 };
+export const CAT = { x: 262, y: 713 };
 export function createCat(layer, audio) {
   const root = el(layer, 'g', { transform: `translate(${CAT.x},${CAT.y})` });
   const ink = '#05080b';

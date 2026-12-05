@@ -6,7 +6,8 @@ import { build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, STAR, bandOf } fr
 import { createCompositor } from './gl/compositor.js';
 import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint, createBow, createStarGlow } from './art/overlay.js';
 import { createFinale } from './finale.js';
-import { creatureLayer, createBird, createCat } from './art/creatures.js';
+import { creatureLayer, createBird, createCat, CAT } from './art/creatures.js';
+import { createCarousel, CAROUSEL_WICK } from './art/carousel.js';
 import { createKindle } from './kindle.js';
 import { makeFrost, FROST_RECT } from './frost.js';
 import { createAudio } from './audio.js';
@@ -119,9 +120,11 @@ let movementII = false;    // 第二乐章是否完成
 const later = (sec, fn) => timers.push({ at: now + sec, fn });
 
 const critters = creatureLayer(over);
+const carousel = createCarousel(critters, audio);
 const bird = createBird(critters, audio);
 const cat = createCat(critters, audio);
 const lanternView = createLantern(over);
+if (DEBUG) window.__dbg = { carousel, lantern, bird, cat };
 const flameViews = createCandleFlames(over, candles);
 const strawViews = createTwinkles(over, straws.map(s => [s.x, s.y, s.A * 1.15]));
 const dropViews = createTwinkles(over, drops.map(d => [d.x, d.sy, d.A * 1.2]));
@@ -134,8 +137,8 @@ const glint = createGlint(over);
 // 小东西被点着：一点火声，加一个很轻的拨音，音高沿和弦慢慢往上走
 function ring(vel = 1) { audio.wick(.45 * vel); audio.pluck(noteStep % 7, .7 * vel, .04); noteStep++; }
 function progress() {
-  const n = candles.filter(c => c.on).length + straws.filter(s => s.on).length + drops.filter(d => d.on).length;
-  return n / (candles.length + straws.length + drops.length);
+  const n = candles.filter(c => c.on).length + straws.filter(s => s.on).length + drops.filter(d => d.on).length + (carousel.on ? 1 : 0);
+  return n / (candles.length + straws.length + drops.length + 1);
 }
 function touched() {
   idle = 0;
@@ -341,6 +344,7 @@ function frame(ms) {
     for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 24) lightCandle(c);
     straws.forEach(s => { if (!s.on && Math.hypot(s.x - lantern.x, s.y - lantern.y) < 22) lightStraw(s); });
     drops.forEach((d, i) => { if (!d.on && Math.hypot(d.x - lantern.x, d.sy - lantern.y) < 26) lightDrop(d, i); });
+    if (!carousel.on && Math.hypot(CAROUSEL_WICK.x - lantern.x, CAROUSEL_WICK.y - (lantern.y - 4)) < 26) { carousel.light(); touched(); kindle.paint(CAROUSEL_WICK.x, CAROUSEL_WICK.y - 20, 34, .5); }
     if (movementII && !star.on && Math.hypot(STAR.x - lantern.x, STAR.y + 4 - lantern.y) < 30) lightStar();
   }
   // 霜：灯笼的热把近处的霜慢慢化开（停得越久化得越大）；蜡烛也会化一小圈
@@ -375,7 +379,7 @@ function frame(ms) {
   }
 
   // 第二乐章完成：蜡烛全亮、两枚星坠都亮、花环在蝴蝶结下汇合
-  if (!movementII && candles.every(c => c.on) && drops.every(d => d.on) && garlandMeet >= 2) {
+  if (!movementII && candles.every(c => c.on) && carousel.on && drops.every(d => d.on) && garlandMeet >= 2) {
     movementII = true;
     audio.setLevel(3);
   }
@@ -388,6 +392,7 @@ function frame(ms) {
     const cand = [
       ...candles.filter(c => !c.on).map(c => [c.x, c.y - c.h - 3]),
       ...drops.filter(d => !d.on).map(d => [d.x, d.sy]),
+      ...(carousel.on ? [] : [[CAROUSEL_WICK.x, CAROUSEL_WICK.y - 6]]),
     ];
     if (!cand.length && movementII) cand.push([STAR.x, STAR.y]);            // 第二乐章完成：顶星
     let best = Infinity;
@@ -400,6 +405,7 @@ function frame(ms) {
   const lights = [[lantern.x, lantern.y - 2, 235, 1.2 * ease(lantern.lit) * (.9 + .1 * lf)]];
   if (star.level > 0) lights.push([STAR.x, STAR.y, 270, .95 * ease(star.level) * (.95 + .05 * flick(t, 7))]);
   candles.forEach(c => { if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]); });
+  const cl = carousel.lightSource(flick(t, 3)); if (cl) lights.push(cl);
   sparks.filter(s => s.d < s.path.len).slice(0, 8 - lights.length).forEach(s => lights.push([s.x, s.y, 48, .55]));
 
   // 动态层里的小动物：明暗跟画面里同一处的光量一致（与着色器同一个公式）
@@ -410,7 +416,8 @@ function frame(ms) {
     return 1 - Math.exp(-L * 2.2);
   };
   bird.update(dt, t, lantern, lightAt(bird.x(), bird.y() - 6));
-  cat.update(dt, t, lantern, lightAt(302, 695));
+  carousel.update(dt, t, lightAt(CAROUSEL_WICK.x, 668), lightAt(300, 664));
+  cat.update(dt, t, lantern, lightAt(CAT.x, 695));
 
   kindle.flush();
   if (ready) comp.draw({ view, lights, amb, frameAmb, time: t, meltAll: ease(meltAll) });
@@ -438,6 +445,7 @@ if (q.has('autoii') || q.has('autoiii')) {
   setTimeout(() => {
     candles.forEach((c, i) => later(i * 1.2, () => lightCandle(c)));
     drops.forEach((d, i) => later(5 + i * 1.5, () => lightDrop(d, i)));
+    later(4.6, () => carousel.light());
     if (q.has('autoiii')) {
       const f = q.has('fast') ? .3 : 1;
       later(9 * f, () => { movementII = true; lightStar(); });
