@@ -253,7 +253,7 @@ async function openDoors() {
   URL.revokeObjectURL(url);
   // 门后是冰原：真 3D 的世界在画框后面等着
   const { createIce } = await (icePromise || import('./scenes/ice.js'));
-  const ice = createIce(document.body, audio, { intro: true, onDone: () => showEnd() });
+  const ice = createIce(document.body, audio, { intro: true, onDone: () => import('./art/greeting.js').then(m => m.showGreeting()) });
   ice.canvas.style.zIndex = '0';
   if (q.has('autoiii')) setTimeout(() => { const id = setInterval(() => { ice.advance(.008); if (ice.progress >= 1) clearInterval(id); }, 50); }, 4000);
   stage.style.zIndex = '1'; stage.style.pointerEvents = 'none';

@@ -26,3 +26,4 @@ html, body {
 #dbg { z-index: 10; }
 #stage { z-index: 1; }
 #endmark { position: fixed; left: 50%; bottom: 9vh; width: 46vw; max-width: 260px; transform: translateX(-50%); z-index: 5; pointer-events: none; filter: drop-shadow(0 0 6px rgba(227,199,124,.55)); }
+#greeting { position: fixed; left: 50%; bottom: 7vh; width: 84vw; max-width: 520px; transform: translateX(-50%); z-index: 5; pointer-events: none; overflow: visible; filter: drop-shadow(0 0 4px rgba(236,210,142,.6)) drop-shadow(0 0 14px rgba(236,180,90,.35)); }

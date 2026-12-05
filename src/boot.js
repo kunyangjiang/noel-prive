@@ -1,6 +1,10 @@
 // 入口：?scene=ice 直接进冰原（调试用），否则从窗前开始
 const q = new URLSearchParams(location.search);
-if (q.get('scene') === 'ice') {
+if (q.get('scene') === 'greet') {
+  document.getElementById('stage').style.display = 'none';
+  document.body.style.background = '#05080b';
+  import('./art/greeting.js').then(m => m.showGreeting());
+} else if (q.get('scene') === 'ice') {
   Promise.all([import('./scenes/ice.js'), import('./audio.js')]).then(([{ createIce }, { createAudio }]) => {
     document.getElementById('stage').style.display = 'none';
     const audio = createAudio();

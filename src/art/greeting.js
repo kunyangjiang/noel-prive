@@ -1,0 +1,70 @@
+// 结尾的祝福：单线连笔的 Merry Christmas，手写字形（不用字体文件），像用光一笔写出来。
+// 字形坐标：基线 y=40，x 高 30，升部 15，降部 52。小写字母从前一个字的出笔点 (0,38.5) 接进来，到 (w,38.5) 出笔。
+const G = {
+  M: { w: 22, d: 'M1,40 C3,30 4.6,20 6.4,15.5 C7.2,13.6 8.4,14 8.6,16.4 L10,39 C11,30 13,20 15.6,15.6 C16.6,14 17.8,14.4 17.8,17 L18,37 C18,39.6 20,40.2 22,38.5' },
+  C: { w: 14, d: 'M13,19 C11.6,15.4 7,15 4.4,18.6 C1.2,23 0.8,33 3.6,37.8 C6,41.4 10.4,40.6 14,38.5' },
+  e: { w: 9, d: 'C2.5,37 6.5,34 6.8,31.6 C7,29.6 5,29 3.6,30.4 C1.8,32.4 1.6,36.6 3,38.8 C4.2,40.6 7,40.4 9,38.5' },
+  r: { w: 8, d: 'C1,35 1.6,32 2,30 C3,31.2 4.2,31.4 5.4,30.4 C5.2,33 5.2,36.5 5.6,38.2 C6,39.6 7,39.6 8,38.5' },
+  y: { w: 11, d: 'C1,35.5 1.4,32 2,30 L2,35.5 C2,39.6 6.6,40 7.4,35.6 L7.6,30 L7.6,45 C7.6,52.5 2,53 2.2,49.4 C2.4,46.2 7,43 11,40' },
+  i: { w: 5, d: 'C1,35.5 1.6,32 2.2,30 L2.2,37.2 C2.2,39.6 3.6,40 5,38.5', extra: [[2.7, 26.2]] },
+  s: { w: 8, d: 'C1.4,35 2.6,32 3.4,30 C3.6,32.4 6.8,34 6.2,37.4 C5.8,40 2.6,40.4 1.4,38.6 C3,40.2 6,39.8 8,38.5' },
+  t: { w: 6, d: 'C1,35 1.8,30 2.4,24 L2.4,37 C2.4,39.6 4.4,40 6,38.5', cross: [0, 30, 5.4, 30] },
+  m: { w: 14, d: 'C1,35 1.4,32 1.8,30 L1.8,40 C2,34 3.4,30 5,30 C6.6,30 6.8,32 6.8,34 L6.8,40 C7,34 8.4,30 10,30 C11.6,30 11.8,32 11.8,34 L11.8,37.4 C11.8,39.6 13,40 14,38.5' },
+  a: { w: 9, d: 'C1.5,34 3.5,31 6,30.4 C3.6,29.4 1,31 1,35 C1,39.6 5,40.4 6.6,35.6 L6.8,30 L6.8,37.4 C6.8,39.6 8,40 9,38.5' },
+  h: { w: 10, d: 'C1.5,32 3.2,24 3.2,19 C3.2,15 1,15 1,19 L1.2,40 C1.6,34 3,30 5,30 C6.8,30 7.2,31.6 7.2,34 L7.2,37.4 C7.2,39.6 8.6,40 10,38.5' },
+};
+
+// 把字形里的 x 坐标整体平移
+const shift = (d, ox) => d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, x, y) => `${(+x + ox).toFixed(2)},${y}`);
+
+/** 一个词 → { main: 连笔主线, marks: [i 点、t 横] , w } */
+function word(text, x0) {
+  let x = x0, d = '', marks = [];
+  [...text].forEach((ch, k) => {
+    const g = G[ch];
+    if (k === 0 && !g.d.startsWith('M')) d += `M${x},38.5 `;
+    d += shift(g.d, x) + ' ';
+    if (g.extra) g.extra.forEach(([ex, ey]) => marks.push({ dot: [ex + x, ey] }));
+    if (g.cross) { const [a, b, c, e] = g.cross; marks.push({ line: [a + x, b, c + x, e] }); }
+    x += g.w;
+  });
+  return { d, marks, end: x };
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+export function showGreeting(host = document.body) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.id = 'greeting';
+  const w1 = word('Merry', 0), w2 = word('Christmas', w1.end + 7);
+  const W = w2.end + 4;
+  svg.setAttribute('viewBox', `-4 10 ${W + 8} 46`);
+  const g = document.createElementNS(NS, 'g');
+  g.setAttribute('transform', 'translate(6,0) skewX(-12) translate(0,0)');
+  svg.appendChild(g);
+  const strokes = [];
+  const add = (d, w) => {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    Object.entries({ fill: 'none', stroke: '#ecd28e', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }).forEach(([k, v]) => p.setAttribute(k, v));
+    g.appendChild(p); strokes.push(p);
+    return p;
+  };
+  // 书写顺序：Merry → Christmas → 再回来点 i、划 t
+  add(w1.d, 1.25); add(w2.d, 1.25);
+  [...w1.marks, ...w2.marks].forEach(m => {
+    if (m.dot) add(`M${m.dot[0]},${m.dot[1]} l.01,0`, 1.9);
+    else add(`M${m.line[0]},${m.line[1]} L${m.line[2]},${m.line[3]}`, 1.1);
+  });
+  host.appendChild(svg);
+  // 一笔一笔写出来：每一笔的时长按长度算，写字的速度是匀的
+  let t = .3;
+  strokes.forEach(p => {
+    const L = p.getTotalLength() + 1;
+    const dur = Math.max(.12, L / 95);
+    p.style.strokeDasharray = L; p.style.strokeDashoffset = L;
+    p.style.transition = `stroke-dashoffset ${dur.toFixed(2)}s cubic-bezier(.45,.1,.55,.9) ${t.toFixed(2)}s`;
+    t += dur + .08;
+  });
+  requestAnimationFrame(() => requestAnimationFrame(() => strokes.forEach(p => { p.style.strokeDashoffset = 0; })));
+  return svg;
+}
