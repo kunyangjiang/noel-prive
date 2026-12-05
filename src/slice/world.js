@@ -159,9 +159,13 @@ export function buildGlobeInterior() {
   const props = new THREE.Group(); inner.add(props);
   const r = rng(11);
   const firs = [];
-  const spots = [[-.72, -.42, .42], [-.52, -.62, .5], [-.2, -.74, .38], [.12, -.72, .46], [.42, -.66, .4], [.66, -.48, .34], [-.86, -.3, .26], [.78, -.4, .28], [-.35, -.5, .3], [.25, -.52, .32]];
+  const spots = [[-.72, -.42, .42], [-.52, -.62, .5], [-.2, -.74, .38], [.12, -.72, .46], [.42, -.66, .4], [-.86, -.3, .26], [.78, -.4, .28], [-.35, -.5, .3]];
   spots.forEach(([x, z, h], i) => { const f = makeFir(h * 1.05, h * .3, 100 + i); f.group.position.set(x, FLOOR_Y, z); props.add(f.group); firs.push(f); });
   const cabin = makeCabin(); cabin.group.position.set(-.18, FLOOR_Y, -.5); cabin.group.rotation.y = .25; props.add(cabin.group);
+  // 圣诞旋转塔：站在湖后面、两排松树之间的空当里（从正面看不被游玩区的松树挡住）
+  const pyramid = makePyramid(); pyramid.group.position.set(.6, FLOOR_Y, -.46); pyramid.group.scale.setScalar(1.55); props.add(pyramid.group);
+  // 天边的木剪影（木雕世界才有；毛毡世界换成针织的天，不要它）
+  const band = silhouetteBand(); inner.add(band);
 
   // 落雪：摇一摇就扬起来，慢慢落回地上
   const NF = 700;
@@ -219,8 +223,102 @@ export function buildGlobeInterior() {
       o.material = felt ? (o === under ? underKnit : toFelt(o.userData.orig)) : o.userData.orig;
     }));
     backdrop.material.uniforms.uKnit.value = felt ? 1 : 0;
+    band.visible = !felt;
   }
-  return { scene, inner, backdrop, sun, sky, ambient, props, firs, cabin, flakes, fmat, stirFlakes, updateFlakes, setStyle };
+  return { scene, inner, backdrop, sun, sky, ambient, props, firs, cabin, pyramid, band, flakes, fmat, stirFlakes, updateFlakes, setStyle };
+}
+
+/* ---------------- 圣诞旋转塔：蜡烛的热推动顶上的风轮，一层层小人跟着转 ---------------- */
+// 在球里，它的“蜡烛”就是日光：球里暖起来，风轮才转。所以它也是一支看得见的温度计。
+export function makePyramid(seed = 7) {
+  const g = new THREE.Group(), rr = rng(seed);
+  const nat = wood([150, 108, 68], 21, .55), dark = wood([92, 60, 38], 22, .6), b = brass();
+  const red = lacquer(0xa3301f, .4), green = lacquer(0x2f5a3a, .5), cream = lacquer(0xefe3c8, .5);
+  const add = (parent, geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+  // 底座：六角木板 + 一圈金边
+  add(g, new THREE.CylinderGeometry(.11, .118, .022, 6), dark, 0, .011, 0);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.112, .003, 5, 6), b); rim.rotation.x = Math.PI / 2; rim.rotation.z = Math.PI / 6; rim.position.y = .022; g.add(rim);
+  // 六支蜡烛（夜里点着）
+  const flames = [], flameM = new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + Math.PI / 6, x = Math.cos(a) * .098, z = Math.sin(a) * .098;
+    add(g, new THREE.CylinderGeometry(.0055, .0055, .03, 8), cream, x, .037, z);
+    const f = new THREE.Mesh(new THREE.SphereGeometry(.0045, 8, 6), flameM); f.scale.y = 1.8; f.position.set(x, .058, z); g.add(f); flames.push(f);
+  }
+  // 不动的框：六根细柱 + 两圈环
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, x = Math.cos(a) * .092, z = Math.sin(a) * .092; add(g, new THREE.CylinderGeometry(.0028, .0028, .13, 5), nat, x, .087, z); }
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(.092, .004, 5, 6), nat); ring1.rotation.x = Math.PI / 2; ring1.position.y = .152; g.add(ring1);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, x = Math.cos(a) * .062, z = Math.sin(a) * .062; add(g, new THREE.CylinderGeometry(.0024, .0024, .1, 5), nat, x, .202, z); }
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(.062, .0035, 5, 6), nat); ring2.rotation.x = Math.PI / 2; ring2.position.y = .252; g.add(ring2);
+  // 转的部分：中轴 + 三层圆盘，盘上站着车削的小人和小树
+  const rot = new THREE.Group(); g.add(rot);
+  add(rot, new THREE.CylinderGeometry(.004, .004, .3, 6), b, 0, .17, 0);
+  const figure = (parent, x, z, s, kind) => {
+    if (kind === 'tree') { add(parent, new THREE.ConeGeometry(.013 * s, .042 * s, 8), green, x, .021 * s, z); add(parent, new THREE.SphereGeometry(.003 * s, 6, 4), b, x, .043 * s, z); }
+    else { const coat = kind === 'red' ? red : green; add(parent, new THREE.ConeGeometry(.011 * s, .03 * s, 10), coat, x, .015 * s, z); add(parent, new THREE.SphereGeometry(.0072 * s, 10, 8), cream, x, .035 * s, z); add(parent, new THREE.ConeGeometry(.006 * s, .01 * s, 8), coat, x, .044 * s, z); }
+  };
+  [[.04, .084, 6, 1.0], [.16, .056, 4, .85], [.262, .03, 1, .9]].forEach(([y, r, n, s], ti) => {
+    const tier = new THREE.Group(); tier.position.y = y; rot.add(tier);
+    add(tier, new THREE.CylinderGeometry(r, r, .007, 28), ti === 1 ? red : nat, 0, 0, 0);
+    const edge = new THREE.Mesh(new THREE.TorusGeometry(r, .0022, 5, 28), b); edge.rotation.x = Math.PI / 2; edge.position.y = .0035; tier.add(edge);
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 + rr() * .2, rad = n === 1 ? 0 : r * .7;
+      figure(tier, Math.cos(a) * rad, Math.sin(a) * rad, s, n === 1 ? 'tree' : ['red', 'tree', 'green'][i % 3]);
+    }
+  });
+  // 顶上的风轮：八片斜着的木叶 + 金色的星
+  const vane = new THREE.Group(); vane.position.y = .325; rot.add(vane);
+  add(vane, new THREE.SphereGeometry(.008, 10, 8), b, 0, 0, 0);
+  for (let i = 0; i < 8; i++) {
+    const p = new THREE.Group(); p.rotation.y = i / 8 * Math.PI * 2; vane.add(p);
+    const bl = add(p, new THREE.BoxGeometry(.06, .0018, .016), nat, .046, 0, 0); bl.rotation.x = .5;
+  }
+  const star = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? .006 : .015; i ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  const st = add(vane, new THREE.ExtrudeGeometry(star, { depth: .003, bevelEnabled: false }), b, 0, .022, -.0015);
+  return { group: g, rot, vane, star: st, flames, flameM, spin: 0, speed: 0 };
+}
+
+/* ---------------- 天边一圈镂空的木剪影：村子、林子、鹿，被后面的天光照透 ---------------- */
+function silhouetteBand() {
+  const Hm = .55, R = .9, W = 2048, H = Math.round(W * Hm / (R * Math.PI * .88)), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), r = rng(31);
+  // 木头底色带一点纹理
+  g.fillStyle = '#3b2416';
+  const base = H * .55;                                   // 下半截是实心的木板，剪影从这里往上长
+  g.beginPath(); g.moveTo(0, H);
+  for (let x = 0; x <= W; x += 16) g.lineTo(x, base - 10 - 8 * Math.sin(x / 140) - 5 * Math.sin(x / 47));
+  g.lineTo(W, H); g.closePath(); g.fill();
+  const groundY = x => base - 10 - 8 * Math.sin(x / 140) - 5 * Math.sin(x / 47);
+  const fir = (x, h) => { const y = groundY(x) + 4; g.beginPath(); g.moveTo(x, y - h); for (let k = 0; k < 3; k++) { const yy = y - h + (k + 1) * h / 3.2, w = h * (.18 + k * .1); g.lineTo(x + w, yy); g.lineTo(x + w * .45, yy); } g.lineTo(x + h * .1, y); g.lineTo(x - h * .1, y); for (let k = 2; k >= 0; k--) { const yy = y - h + (k + 1) * h / 3.2, w = h * (.18 + k * .1); g.lineTo(x - w * .45, yy); g.lineTo(x - w, yy); } g.closePath(); g.fill(); };
+  const house = (x, w, h, steeple) => {
+    const y = groundY(x) + 4; g.beginPath(); g.moveTo(x - w / 2, y); g.lineTo(x - w / 2, y - h); g.lineTo(x, y - h - w * .55); g.lineTo(x + w / 2, y - h); g.lineTo(x + w / 2, y); g.fill();
+    if (steeple) { g.fillRect(x - w * .12, y - h - w * 1.5, w * .24, w * 1.2); g.beginPath(); g.moveTo(x - w * .16, y - h - w * 1.5); g.lineTo(x, y - h - w * 2.2); g.lineTo(x + w * .16, y - h - w * 1.5); g.fill(); }
+    // 窗：镂空（透出后面的天光）
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    for (let k = -1; k <= 1; k += 2) { g.beginPath(); g.arc(x + k * w * .22, y - h * .55, w * .09, Math.PI, 0); g.lineTo(x + k * w * .22 + w * .09, y - h * .3); g.lineTo(x + k * w * .22 - w * .09, y - h * .3); g.fill(); }
+    g.restore();
+  };
+  const deer = (x, s, face) => {
+    const y = groundY(x) + 2; g.save(); g.translate(x, y); g.scale(s * face, s);
+    g.beginPath(); g.ellipse(0, -16, 12, 6, 0, 0, 7); g.fill();
+    g.lineWidth = 2.6; g.strokeStyle = g.fillStyle; g.lineCap = 'round';
+    [[-8, 0], [-4, 0], [6, 0], [9, 0]].forEach(([lx]) => { g.beginPath(); g.moveTo(lx, -13); g.lineTo(lx, 0); g.stroke(); });
+    g.beginPath(); g.moveTo(9, -19); g.lineTo(14, -28); g.stroke(); g.beginPath(); g.ellipse(16, -29, 4.5, 3, -.3, 0, 7); g.fill();
+    g.lineWidth = 1.6; g.beginPath(); g.moveTo(14, -32); g.lineTo(11, -41); g.moveTo(12.5, -37); g.lineTo(8, -39); g.moveTo(16, -32); g.lineTo(19, -41); g.moveTo(17.5, -37); g.lineTo(22, -39); g.stroke();
+    g.restore();
+  };
+  // 一段一段排过去：林子、房子、教堂、鹿
+  for (let x = 20; x < W; x += 50 + r() * 70) fir(x, 70 + r() * 120);
+  [[260, 110, 90, false], [380, 88, 70, false], [760, 120, 96, true], [1180, 100, 76, false], [1300, 84, 62, false], [1640, 112, 88, false], [1770, 92, 72, true]].forEach(([x, w, h, s]) => house(x, w, h, s));
+  [[540, 2.6, 1], [620, 2.1, 1], [1450, 2.7, -1], [1950, 2.2, -1]].forEach(([x, s, f]) => deer(x, s, f));
+  // 木纹：顺着横向的细纹（只在不透明的地方）
+  g.globalCompositeOperation = 'source-atop';
+  for (let y = 0; y < H; y += 2) { g.fillStyle = `rgba(${r() < .5 ? '90,60,36' : '30,18,10'},${.12 + r() * .15})`; g.fillRect(0, y, W, 1 + r() * 1.5); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const geo = new THREE.CylinderGeometry(R, R, Hm, 96, 1, true, Math.PI * .56, Math.PI * .88);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, alphaTest: .5, side: THREE.DoubleSide, roughness: .7 }));
+  m.position.y = FLOOR_Y + Hm / 2 - .012; m.receiveShadow = true;
+  return m;
 }
 
 /* ---------------- 木雕冷杉 ---------------- */

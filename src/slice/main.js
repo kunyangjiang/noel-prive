@@ -81,6 +81,7 @@ export function startSlice() {
   function puffTargets() {
     const list = interior.firs.map(f => ({ o: f.feltSet ? f.feltSet.group : f.group, x: f.group.position.x, base: false }));
     list.push({ o: interior.cabin.felt, x: interior.cabin.group.position.x, base: false });
+    list.push({ o: interior.pyramid.rot, x: interior.pyramid.group.position.x, base: false });
     if (dio) list.push({ o: dio.group, x: 0, base: true });
     return list;
   }
@@ -376,6 +377,10 @@ export function startSlice() {
     const cabinOn = clamp((night - .35) * 2, 0, 1) * (1 - (interior.cabin.flicker > 0 ? .6 * Math.abs(Math.sin(t * 30)) : 0));
     interior.cabin.winM.emissiveIntensity = cabinOn * 1.8; interior.cabin.lamp.intensity = cabinOn * .5;
     interior.cabin.smoke.forEach(s => { const u = s.userData.t; if (u < 0) { s.userData.t += dt; s.material.opacity = 0; return; } if (u > 2.4) { s.material.opacity = 0; return; } s.userData.t += dt; s.position.set(.05 + Math.sin(u * 2) * .01 + u * .02, .27 + u * .09, -.03); s.scale.setScalar(1 + u * 1.4); s.material.opacity = .5 * (1 - u / 2.4); });
+    // 旋转塔：球里越暖转得越快；冷下来慢慢停（有惯性，不是一下停住）。蜡烛跟小屋的窗一样，夜里点着
+    const P = interior.pyramid, spinTo = lit ? clamp((T - .1) / .7, 0, 1) * 2.4 : 0;
+    P.speed = approach(P.speed, spinTo, spinTo > P.speed ? 1.1 : .45, dt); P.rot.rotation.y += P.speed * dt;
+    P.flameM.opacity = clamp((night - .35) * 2, 0, 1) * (.75 + .25 * Math.sin(t * 17) * Math.sin(t * 7.1));
     interior.firs.forEach(f => { f.capT = Math.min(1, f.capT + dt / 8); f.shake = Math.max(0, f.shake - dt * 2); f.caps.forEach(c => c.scale.setScalar((c.userData.base || 1) * (.25 + .75 * ease(f.capT)))); f.group.rotation.z = Math.sin(t * 30) * f.shake * .05; });
     if (finale.group.parent) finale.dots.forEach((d, i) => d.material.opacity = .2 + .15 * Math.sin(t * 2 + i));
     // 球里的东西
@@ -419,7 +424,7 @@ export function startSlice() {
     const p = new THREE.Vector3(0, -1.0, .76).applyMatrix4(shell.base.matrixWorld).project(camera);
     const el = $('.sl-hand'); el.style.left = ((p.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p.y) / 2 * innerHeight) + 'px';
   }
-  window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, renderer, advance, realtime, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
+  window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, interior, renderer, advance, realtime, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
 }
 
 export function injectCss() {
