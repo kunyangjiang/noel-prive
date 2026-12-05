@@ -104,7 +104,8 @@ export function level5({ audio, log, done }) {
       }
       // 碰到穹顶：落回冰里，变回冰下的光点（落在光斑够得着的地方）
       const out = Math.hypot(f.x - DC.x, f.y - DC.y) > DR - 6 || f.x < 2 || f.x > W - 2;
-      if (out) { embers.push({ x: clamp(f.x, 30, W - 30), y: ICE + 16 + Math.random() * 40, kind: f.kind }); return false; }
+      // 试玩发现：从穹顶顶上落回来的光会冻在树冠正下方，光斑永远照不到 → 卡死。改为顺着穹顶滑到它那一侧的边上
+      if (out) { const side = f.x < TRUNK ? -1 : 1; embers.push({ x: TRUNK + side * (128 + Math.random() * 50), y: ICE + 16 + Math.random() * 40, kind: f.kind }); return false; }
       return true;
     });
     nodes.forEach(n => { if (n.lit > 0) n.lit = Math.min(1, n.lit + dt * 2); });
