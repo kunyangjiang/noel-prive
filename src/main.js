@@ -217,7 +217,7 @@ function showEnd() {
 
 function lightStar() {
   star.on = true; idle = 0;
-  icePromise = import('./scenes/ice.js'); import('./scenes/village.js');                // 提前加载冰原（three.js 较大）
+  icePromise = import('./scenes/ice.js');                // 提前加载冰原（three.js 较大）
   audio.wick(1.3); audio.swell();
   kindle.paint(STAR.x, STAR.y, 60, .6);
   // 光从星沿树干往下倾泻，每经过一层，那一层的中心亮一下
@@ -251,18 +251,14 @@ async function openDoors() {
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
   try { const img = new Image(); img.src = url; await img.decode(); sctx.drawImage(img, 0, 0); } catch (e) {}
   URL.revokeObjectURL(url);
-  // 门后是雪夜小镇（2.5D）；街的尽头是冰原（3D）
-  const [{ createVillage }, { createIce }] = await Promise.all([import('./scenes/village.js'), icePromise || import('./scenes/ice.js')]);
-  const toIce = () => {
-    const ice = createIce(document.body, audio, { intro: true, onDone: () => import('./art/greeting.js').then(m => m.showGreeting()) });
-    ice.canvas.style.zIndex = '1'; ice.canvas.style.opacity = '0'; ice.canvas.style.transition = 'opacity 2.4s ease';
-    requestAnimationFrame(() => requestAnimationFrame(() => { ice.canvas.style.opacity = '1'; }));
-    setTimeout(() => village.dispose(), 2600);
-    if (q.has('autoiii')) setTimeout(() => { const id = setInterval(() => { ice.advance(.008); if (ice.progress >= 1) clearInterval(id); }, 50); }, 4000);
-  };
-  const village = createVillage(document.body, audio, { onDone: toIce });
-  village.canvas.style.zIndex = '0';
-  if (q.has('autoiii')) { const id = setInterval(() => { village.lightAll(); if (village.station >= 5) clearInterval(id); }, 5500); }
+  // 门后是冰湖上的夜空：先连星座，再低头看向湖上的树
+  const { createIce } = await (icePromise || import('./scenes/ice.js'));
+  const ice = createIce(document.body, audio, { sky: true, onDone: from => import('./art/greeting.js').then(m => m.showGreeting(document.body, { from })) });
+  ice.canvas.style.zIndex = '0';
+  if (q.has('autoiii')) {
+    setTimeout(() => ice.skipSky(), 3000);
+    const id = setInterval(() => { if (ice.phase === 'tree') { ice.advance(.008); if (ice.progress >= 1) clearInterval(id); } }, 50);
+  }
   stage.style.zIndex = '2'; stage.style.pointerEvents = 'none';
   finale.open(snap, { figure: false });
   canvas.style.display = 'none'; over.style.display = 'none';

@@ -6,6 +6,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { createConstellations } from './constellations.js';
 
 const H = 10;                      // 树高
 const TURNS = 5.5;                 // 光带圈数
@@ -97,10 +98,19 @@ void main(){
     a += v;
   }
   col += ac * (.06 + .24 * uAurora) * smoothstep(-.02, .08, e);
+  // 银河：一条斜过天顶的光带，带暗尘与淡淡的酒红、青色；收着亮，像画上去的
+  vec3 bn = normalize(vec3(.9, .1, -.25));
+  float bd = dot(d, bn);
+  vec2 bq = vec2(atan(d.y, d.z) * 3.0, bd * 9.0);
+  float dust = fbm(bq * 5.0 + 3.0) * .6 + fbm(bq * 13.0) * .4;
+  float lanes = smoothstep(.35, .75, fbm(bq * 4.0 + 11.0));
+  float band = exp(-bd * bd / .028) * (.55 + .45 * dust) * (1.0 - .65 * lanes * exp(-bd * bd / .006));
+  vec3 mw = mix(vec3(.42, .14, .3), vec3(.95, .84, .66), exp(-bd * bd / .008)) + vec3(.02, .26, .3) * smoothstep(.45, .8, fbm(bq * 1.6 + 7.0));
+  col += mw * band * band * .3 * smoothstep(.02, .25, e);
   // 星
   vec2 sp = vec2(az * 140.0, e * 140.0);
   float s = hash(floor(sp));
-  float star = step(.9975, s) * smoothstep(.5, .1, length(fract(sp) - .5)) * (.6 + .4 * sin(uTime * 2.0 + s * 90.0));
+  float star = step(.995 - band * .006, s) * smoothstep(.5, .1, length(fract(sp) - .5)) * (.6 + .4 * sin(uTime * 2.0 + s * 90.0));
   col += vec3(.85, .88, 1.0) * star * smoothstep(.05, .3, e) * (1.0 - min(a, 1.0) * .6);
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -239,7 +249,7 @@ function mountains(seed) {
 }
 
 /* ---------- 场景 ---------- */
-export function createIce(host, audio, { onDone, intro = false } = {}) {
+export function createIce(host, audio, { onDone, intro = false, sky: lookUp = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const dpr = Math.min(devicePixelRatio || 1, 2);
   renderer.setPixelRatio(dpr);
@@ -342,6 +352,9 @@ export function createIce(host, audio, { onDone, intro = false } = {}) {
   addEventListener('resize', resize);
 
   /* ---------- 交互：绕树画圈 ---------- */
+  // 阶段：sky（仰望星空、连星座）→ descend（镜头低头看向湖上的树）→ tree（画光带）
+  let phase = lookUp ? 'sky' : 'tree', descendT = 0, pressed = false;
+  const cons = lookUp ? createConstellations(host, audio, { onComplete: () => { phase = 'descend'; descendT = U.uTime.value; } }) : null;
   let rib = 0, ribShown = 0, done = false, doneT = 0, lastAng = null, idle = 0, noteCursor = 0;
   const v3 = new THREE.Vector3();
   function headScreen() {
@@ -350,9 +363,10 @@ export function createIce(host, audio, { onDone, intro = false } = {}) {
     return [(v3.x * .5 + .5) * innerWidth, (-v3.y * .5 + .5) * innerHeight];
   }
   let last = null;
-  function onDown(e) { audio.unlock(); last = [e.clientX, e.clientY]; lastAng = null; idle = 0; }
+  function onDown(e) { audio.unlock(); pressed = true; last = [e.clientX, e.clientY]; lastAng = null; idle = 0; if (phase === 'sky') cons.pointer(e.clientX, e.clientY, true); }
   function onMove(e) {
-    if (!last || done) return;
+    if (phase === 'sky') { if (pressed) cons.pointer(e.clientX, e.clientY, true); return; }
+    if (!last || done || phase !== 'tree') return;
     const [cx, cy] = headScreen();
     const ang = Math.atan2(e.clientY - cy, e.clientX - cx);
     let gain = 0;
@@ -367,7 +381,7 @@ export function createIce(host, audio, { onDone, intro = false } = {}) {
     // 每升一小段拨一个音，音高沿和弦往上走
     while (noteCursor < Math.floor(rib * 28)) { audio.pluck(noteCursor % 7, .42 + .2 * (noteCursor / 28), 0); noteCursor++; }
   }
-  function onUp() { last = null; audio.unlock(); }
+  function onUp(e) { last = null; pressed = false; audio.unlock(); if (cons) cons.pointer(e.clientX, e.clientY, false); }
   const el = renderer.domElement;
   el.addEventListener('pointerdown', onDown);
   el.addEventListener('pointermove', onMove);
@@ -391,18 +405,25 @@ export function createIce(host, audio, { onDone, intro = false } = {}) {
       const k = Math.min(1, (t - doneT) / 2.5);
       U.uStar.value = k * k * (3 - 2 * k);
       U.uAurora.value = Math.min(1, U.uAurora.value + dt / 5);
-      if (onDone && t - doneT > 6) { const f = onDone; onDone = null; f(); }
+      if (onDone && t - doneT > 5) { const f = onDone; onDone = null; v3.copy(star.position).project(camera); f([(v3.x * .5 + .5) * innerWidth, (-v3.y * .5 + .5) * innerHeight]); }
     } else {
       U.uAurora.value = .15 + ribShown * .5;
     }
     // 镜头：缓慢绕树，完成后慢慢升高、退远
-    orbit += dt * (.05 + (done ? .03 : 0));
+    orbit += dt * (phase === 'sky' ? .012 : .05 + (done ? .03 : 0));
+    if (cons && cons.active) cons.frame(dt, t);
+    let tilt = 0;
+    if (phase === 'sky') tilt = 1;
+    else if (phase === 'descend') { const u = Math.min(1, (t - descendT) / 5.5); tilt = 1 - u * u * (3 - 2 * u); if (u >= 1) { phase = 'tree'; idle = 0; } }
     const lift = done ? Math.min(1, (t - doneT) / 8) : 0;
     // 开场：从远处推近（门刚打开时）
-    const ip = intro ? Math.min(1, (t - born) / 6) : 1, ie = 1 - Math.pow(1 - ip, 3);
+    const ip = intro && !lookUp ? Math.min(1, (t - born) / 6) : 1, ie = 1 - Math.pow(1 - ip, 3);
     const dist = camera.userData.dist + lift * 4 + (1 - ie) * 16;
     camera.position.set(Math.sin(orbit) * dist, 2.4 + lift * 3.5, Math.cos(orbit) * dist);
-    camera.lookAt(0, 4.6 + lift * .8, 0);
+    // 仰望：视线从看树抬高约 58°
+    const ty = 4.6 + lift * .8, fx = -camera.position.x, fz = -camera.position.z, fl = Math.hypot(fx, fz);
+    const pitch = Math.atan2(ty - camera.position.y, fl) + tilt * 1.01;
+    camera.lookAt(camera.position.x + fx / fl * Math.cos(pitch) * 30, camera.position.y + Math.sin(pitch) * 30, camera.position.z + fz / fl * Math.cos(pitch) * 30);
     U.uCam.value.copy(camera.position);
     composer.render();
     fps.acc += dt; fps.n++; if (fps.acc > .5) { fps.val = fps.n / fps.acc; fps.acc = 0; fps.n = 0; }
@@ -414,9 +435,11 @@ export function createIce(host, audio, { onDone, intro = false } = {}) {
     get fps() { return fps.val; },
     get progress() { return rib; },
     /** 调试：直接推进光带 */
-    advance(x) { rib = Math.min(1, rib + x); },
+    advance(x) { if (phase === 'tree') rib = Math.min(1, rib + x); },
+    get phase() { return phase; },
+    skipSky() { if (cons) cons.autoplay(); },
     dispose() {
-      cancelAnimationFrame(raf); removeEventListener('resize', resize);
+      cancelAnimationFrame(raf); removeEventListener('resize', resize); if (cons) cons.dispose();
       renderer.dispose(); el.remove();
     },
   };

@@ -32,39 +32,69 @@ function word(text, x0) {
 }
 
 const NS = 'http://www.w3.org/2000/svg';
-export function showGreeting(host = document.body) {
+export function showGreeting(host = document.body, { from = null } = {}) {
   const svg = document.createElementNS(NS, 'svg');
   svg.id = 'greeting';
   const w1 = word('Merry', 0), w2 = word('Christmas', w1.end + 7);
   const W = w2.end + 4;
   svg.setAttribute('viewBox', `-4 10 ${W + 8} 46`);
   const g = document.createElementNS(NS, 'g');
-  g.setAttribute('transform', 'translate(6,0) skewX(-12) translate(0,0)');
+  g.setAttribute('transform', 'translate(6,0) skewX(-12)');
   svg.appendChild(g);
   const strokes = [];
-  const add = (d, w) => {
-    const p = document.createElementNS(NS, 'path');
-    p.setAttribute('d', d);
-    Object.entries({ fill: 'none', stroke: '#ecd28e', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }).forEach(([k, v]) => p.setAttribute(k, v));
-    g.appendChild(p); strokes.push(p);
-    return p;
-  };
+  const mk = (tag, attrs, parent = g) => { const e = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); parent.appendChild(e); return e; };
+  const add = (d, w) => { const p = mk('path', { d, fill: 'none', stroke: '#ecd28e', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); strokes.push(p); return p; };
   // 书写顺序：Merry → Christmas → 再回来点 i、划 t
-  add(w1.d, 1.25); add(w2.d, 1.25);
+  add(w1.d, 1.15); add(w2.d, 1.15);
   [...w1.marks, ...w2.marks].forEach(m => {
-    if (m.dot) add(`M${m.dot[0]},${m.dot[1]} l.01,0`, 1.9);
-    else add(`M${m.line[0]},${m.line[1]} L${m.line[2]},${m.line[3]}`, 1.1);
+    if (m.dot) add(`M${m.dot[0]},${m.dot[1]} l.01,0`, 1.8);
+    else add(`M${m.line[0]},${m.line[1]} L${m.line[2]},${m.line[3]}`, 1.05);
   });
+  // 笔尖：一粒光，带一小段光晕
+  const pen = mk('circle', { r: 1.1, fill: '#fff6dc', opacity: 0 });
+  const halo = mk('circle', { r: 4, fill: 'url(#penglow)', opacity: 0 });
+  const defs = mk('defs', {}, svg);
+  const rg = mk('radialGradient', { id: 'penglow' }, defs);
+  mk('stop', { offset: '0', 'stop-color': '#ffe9b0', 'stop-opacity': '.9' }, rg);
+  mk('stop', { offset: '1', 'stop-color': '#ffb050', 'stop-opacity': '0' }, rg);
+  svg.style.opacity = '1';
   host.appendChild(svg);
-  // 一笔一笔写出来：每一笔的时长按长度算，写字的速度是匀的
-  let t = .3;
-  strokes.forEach(p => {
-    const L = p.getTotalLength() + 1;
-    const dur = Math.max(.12, L / 95);
-    p.style.strokeDasharray = L; p.style.strokeDashoffset = L;
-    p.style.transition = `stroke-dashoffset ${dur.toFixed(2)}s cubic-bezier(.45,.1,.55,.9) ${t.toFixed(2)}s`;
-    t += dur + .08;
-  });
-  requestAnimationFrame(() => requestAnimationFrame(() => strokes.forEach(p => { p.style.strokeDashoffset = 0; })));
+  const lens = strokes.map(p => p.getTotalLength() + .5);
+  strokes.forEach((p, i) => { p.style.strokeDasharray = lens[i]; p.style.strokeDashoffset = lens[i]; });
+
+  // 一粒光从顶星落下来（屏幕坐标 → 这张 svg 的坐标），落到第一笔的起点
+  const ctm = () => g.getScreenCTM();
+  const toLocal = (x, y) => { const m = ctm().inverse(); return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]; };
+  const start = strokes[0].getPointAtLength(0);
+  const src = from ? toLocal(from[0], from[1]) : [start.x - 20, start.y - 60];
+  const SPEED = 62;                                   // 笔速（字形单位/秒）
+  const fall = 1.8;
+  let t0 = null, si = 0, done = false;
+  const put = (x, y, a) => { pen.setAttribute('cx', x); pen.setAttribute('cy', y); halo.setAttribute('cx', x); halo.setAttribute('cy', y); pen.setAttribute('opacity', a); halo.setAttribute('opacity', a); };
+  const ease = u => u * u * (3 - 2 * u);
+  let strokeStart = fall + .25;
+  function tick(ms) {
+    if (t0 === null) t0 = ms;
+    const t = (ms - t0) / 1000;
+    if (t < fall) {                                   // 下落：一条微弯的弧
+      const u = ease(t / fall);
+      const x = src[0] + (start.x - src[0]) * u + Math.sin(u * Math.PI) * 18;
+      const y = src[1] + (start.y - src[1]) * u;
+      put(x, y, Math.min(1, t * 3));
+    } else if (si < strokes.length) {
+      const e = t - strokeStart, L = lens[si];
+      const d = Math.min(L, e * SPEED);
+      strokes[si].style.strokeDashoffset = L - d;
+      const p = strokes[si].getPointAtLength(Math.min(d, L - .5));
+      put(p.x, p.y, 1);
+      if (d >= L) { si++; strokeStart = t + .12; }
+    } else if (!done) {
+      done = true;
+      put(0, 0, 0);
+      svg.classList.add('glow');                      // 写完：整行字的光慢慢起来
+    }
+    if (!done) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
   return svg;
 }
