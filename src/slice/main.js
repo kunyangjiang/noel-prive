@@ -75,12 +75,12 @@ export function startSlice() {
     else { lg = createLogic4({ log, fx }); lg.setStage(seg.stage); dio = buildDio4(lg.S, { style }); }
     lg.L.x = lg.L.tx = lampPos.x; lg.L.y = lg.L.ty = lampPos.y;
     interior.inner.add(dio.group);
-    hintN = 0; tipState.key = ''; segDots();
+    hintN = 0; tipState.key = ''; ballFocus = 0; segDots();
   }
 
   // ---------- 镜头 ----------
   const cam = { pos: new THREE.Vector3(0, 1.6, 1), look: new THREE.Vector3(0, 1.5, 0), dPos: new THREE.Vector3(), dLook: new THREE.Vector3(), rate: 3, frozenAt: null };
-  let blockedT = 0;
+  let blockedT = 0, ballFocus = 0;
   function gameShot(out) {
     const a = camera.aspect, v = THREE.MathUtils.degToRad(camera.fov);
     const t2 = Math.tan(v / 2);
@@ -92,9 +92,14 @@ export function startSlice() {
     const sky = lg && (lg.S.sky || (lg.W && lg.W.sky));
     if (sky && sky.d > 250) dist *= 1.04;
     dist *= 1 - focus * .4;
-    const lx = deerX * .1 + (focus ? (deerX + .25 - deerX * .1) * focus : 0);
-    const yaw = deerX * .06 - tiltNow() * .05, pitch = .1;
-    out.look.set(lx, .12 - focus * .2, 0);
+    let lx = deerX * .1 + (focus ? (deerX + .25 - deerX * .1) * focus : 0), ly = .12 - focus * .2;
+    // 毛线球（雪球）滚起来时，镜头推近跟着它，看得清越缠越大的线
+    if (ballFocus > .001 && lg && lg.S.ball) {
+      const bx = X(lg.S.ball.x);
+      lx += (bx * .85 - lx) * ballFocus; ly += (-.18 - ly) * ballFocus; dist *= 1 - .45 * ballFocus;
+    }
+    const yaw = deerX * .06 - tiltNow() * .05, pitch = .1 + ballFocus * .08;
+    out.look.set(lx, ly, 0);
     out.pos.set(out.look.x + Math.sin(yaw) * Math.cos(pitch) * dist, out.look.y + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist);
     return out;
   }
@@ -142,8 +147,8 @@ export function startSlice() {
     try { cv.setPointerCapture(e.pointerId); } catch { /* 指针已经不在了 */ }
     const p = toPlane(e); if (!p) return;
     if (mode === 'end') { interior.stirFlakes(.8); return; }
-    cam.frozenAt = true;
     if (p.y < -.92 && Math.abs(p.x) < 1.3) { gesture = { kind: 'tilt', x0: p.x, t0: tiltNow(), sx: e.clientX, sy: e.clientY }; return; }
+    cam.frozenAt = true; // 只有拖灯时镜头不动；按住底座时镜头可以去跟雪球
     const prop = pickProp(e);
     gesture = { kind: 'lamp', sx: e.clientX, sy: e.clientY, prop, moved: false };
     if (!prop) setLamp(p);
@@ -152,7 +157,8 @@ export function startSlice() {
     if (!gesture) return;
     const p = toPlane(e); if (!p) return;
     if (gesture.kind === 'tilt') {
-      const v = gesture.t0 + (p.x - gesture.x0) * 1.25;
+      // 用屏幕距离算倾斜：镜头在动（跟着雪球）时，手感也不变
+      const v = gesture.t0 + (e.clientX - gesture.sx) / Math.min(innerWidth, innerHeight) * 2.8;
       if (lg.W) { lg.hold(v); if (Math.abs(v) > .1 && !everTilted) { everTilted = true; log.state('第一次倾斜球'); } }
       else { shakeT = clamp(v, -.32, .32); if (Math.abs(v) > .08 && !everRocked) { everRocked = true; log.state('摇了摇雪景球（玩具）'); } }
       return;
@@ -243,6 +249,8 @@ export function startSlice() {
       if (log.sinceState > HINT_AT[hintN] && hintN < HINT_AT.length) { hintN++; log.hint(hintN); dio.hint(hintN, lg.W ? lg : lg.deer.why); }
       if (log.sinceState < 1) hintN = 0;
       blockedT = lg.deer.why ? blockedT + dt : 0;
+      const B = lg.W && lg.S.ball, rolling = B && B.sink <= 0 && Math.abs(B.v) > 14;
+      ballFocus = approach(ballFocus, rolling ? 1 : 0, rolling ? 2.2 : .7, dt);
     }
     if (trans) {
       trans.t += dt;
@@ -294,7 +302,7 @@ export function startSlice() {
     const cabinOn = clamp((night - .35) * 2, 0, 1) * (1 - (interior.cabin.flicker > 0 ? .6 * Math.abs(Math.sin(t * 30)) : 0));
     interior.cabin.winM.emissiveIntensity = cabinOn * 1.8; interior.cabin.lamp.intensity = cabinOn * .5;
     interior.cabin.smoke.forEach(s => { const u = s.userData.t; if (u < 0) { s.userData.t += dt; s.material.opacity = 0; return; } if (u > 2.4) { s.material.opacity = 0; return; } s.userData.t += dt; s.position.set(.05 + Math.sin(u * 2) * .01 + u * .02, .27 + u * .09, -.03); s.scale.setScalar(1 + u * 1.4); s.material.opacity = .5 * (1 - u / 2.4); });
-    interior.firs.forEach(f => { f.capT = Math.min(1, f.capT + dt / 8); f.shake = Math.max(0, f.shake - dt * 2); f.caps.forEach((c, i) => c.scale.setScalar(.25 + .75 * ease(f.capT))); f.group.rotation.z = Math.sin(t * 30) * f.shake * .05; });
+    interior.firs.forEach(f => { f.capT = Math.min(1, f.capT + dt / 8); f.shake = Math.max(0, f.shake - dt * 2); f.caps.forEach(c => c.scale.setScalar((c.userData.base || 1) * (.25 + .75 * ease(f.capT)))); f.group.rotation.z = Math.sin(t * 30) * f.shake * .05; });
     if (finale.group.parent) finale.dots.forEach((d, i) => d.material.opacity = .2 + .15 * Math.sin(t * 2 + i));
     // 球里的东西
     const sunAmt = up && T > -.3 ? 1 : 0;
@@ -335,7 +343,7 @@ export function startSlice() {
     const p = new THREE.Vector3(0, -1.0, .76).applyMatrix4(shell.base.matrixWorld).project(camera);
     const el = $('.sl-hand'); el.style.left = ((p.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p.y) / 2 * innerHeight) + 'px';
   }
-  window.__sl.dbg = { get lg() { return lg; }, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
+  window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, renderer, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
 }
 
 function injectCss() {

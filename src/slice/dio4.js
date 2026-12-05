@@ -6,6 +6,7 @@ import { snowMaterial, lacquer, feltMaterial, toFelt } from './mat.js';
 import { FLOOR_Y } from './world.js';
 import { G0, N, colX } from './logic4.js';
 import { createDeer } from './deer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -60,10 +61,10 @@ export function buildDio4(S, { style = 'wood' } = {}) {
 
   // 石檐（4-2）
   S.rocks.forEach(r => {
-    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(r.map(([x, y]) => new THREE.Vector2(X(x), Y(y)))), { depth: .4, bevelEnabled: true, bevelSize: .008, bevelThickness: .01, bevelSegments: 1 });
-    geo.translate(0, 0, -.32); // 和第 3 关一样：石头在鹿的小路后面
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(r.map(([x, y]) => new THREE.Vector2(X(x), Y(y)))), F ? { depth: .34, bevelEnabled: true, bevelSize: .02, bevelThickness: .03, bevelSegments: 5, curveSegments: 6 } : { depth: .4, bevelEnabled: true, bevelSize: .008, bevelThickness: .01, bevelSegments: 1 });
+    geo.translate(0, 0, F ? -.29 : -.32); // 和第 3 关一样：石头在鹿的小路后面
     const m = new THREE.Mesh(geo, M(lacquer(F ? 0x8b8580 : 0x77726c, .92))); m.castShadow = true; m.receiveShadow = true; group.add(m);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(X(r[1][0]) - X(r[0][0]) + .02, .016, .4), M(snowMaterial())); cap.position.set((X(r[0][0]) + X(r[1][0])) / 2, Y(r[0][1]) + .009, -.12); cap.castShadow = true; group.add(cap);
+    const cw = X(r[1][0]) - X(r[0][0]) + .02, cap = new THREE.Mesh(F ? new RoundedBoxGeometry(cw + .03, .03, .4, 4, .014) : new THREE.BoxGeometry(cw, .016, .4), M(snowMaterial())); cap.position.set((X(r[0][0]) + X(r[1][0])) / 2, Y(r[0][1]) + .009, -.12); cap.castShadow = true; group.add(cap);
   });
   // 冰湖（4-3）
   let pondM = null, pondIce = null;
@@ -80,7 +81,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   if (S.tree) {
     tree = new THREE.Group(); tree.position.set(X(S.tree.x), Y(G0), 0); group.add(tree);
     const bark = M(lacquer(0x5e4630, .8));
-    const seg = (len, r0, r1, rot, at, parent = tree) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 6), bark); c.castShadow = true; const g = new THREE.Group(); g.position.copy(at); g.rotation.z = rot; c.position.y = len / 2; g.add(c); parent.add(g); return g; };
+    const seg = (len, r0, r1, rot, at, parent = tree) => { const c = new THREE.Mesh(F ? new THREE.CapsuleGeometry(r0 * 1.15, len, 4, 8) : new THREE.CylinderGeometry(r1, r0, len, 6), bark); c.castShadow = true; const g = new THREE.Group(); g.position.copy(at); g.rotation.z = rot; c.position.y = len / 2; g.add(c); parent.add(g); return g; };
     const trunk = seg(.36, .022, .012, 0, new THREE.Vector3(0, 0, 0));
     seg(.12, .01, .004, .7, new THREE.Vector3(0, .18, 0), trunk); seg(.1, .009, .004, -.8, new THREE.Vector3(0, .24, 0), trunk); seg(.08, .007, .003, .5, new THREE.Vector3(0, .3, 0), trunk);
     const snowCap = new THREE.Mesh(new THREE.SphereGeometry(.03, 8, 6), M(snowMaterial())); snowCap.scale.set(1, .5, 1); snowCap.position.y = .36; trunk.add(snowCap);
@@ -88,7 +89,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   // 雪球
   let ball = null;
   // 羊毛的世界里，雪球是一团越滚越大的毛线
-  if (S.ball) { ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, F ? 4 : 2), F ? feltMaterial({ color: 0xf4efe6, yarn: 1, sheen: .8 }) : snowMaterial()); ball.castShadow = true; ball.receiveShadow = true; group.add(ball); }
+  if (S.ball) { ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, F ? 4 : 2), F ? feltMaterial({ color: 0xf2e6cf, yarn: 1, sheen: .8 }) : snowMaterial()); ball.castShadow = true; ball.receiveShadow = true; group.add(ball); }
   // 雪粉：流动时扬起
   const PN = 160, ppos = new Float32Array(PN * 3), pvel = new Float32Array(PN * 3), plife = new Float32Array(PN);
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
@@ -97,17 +98,15 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   let pi = 0;
   const puff = (x, y, z, vx = 0, vy = .2) => { const i = pi++ % PN; ppos[i * 3] = x; ppos[i * 3 + 1] = y; ppos[i * 3 + 2] = z; pvel[i * 3] = vx + (Math.random() - .5) * .15; pvel[i * 3 + 1] = vy * Math.random(); pvel[i * 3 + 2] = (Math.random() - .5) * .15; plife[i] = 1; };
 
-  const deer = createDeer(); deer.root.scale.setScalar(.13); group.add(deer.root);
+  const deer = createDeer({ felt: F }); deer.root.scale.setScalar(.13); group.add(deer.root);
   if (F) deer.root.traverse(o => { if (o.isMesh) o.material = toFelt(o.material); });
-  // 定格的节奏：动的东西每秒 12 帧（一拍二）地走，镜头和光仍然顺滑
-  let acc = 0;
   const hintGlow = new THREE.Mesh(new THREE.SphereGeometry(.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
   group.add(hintGlow);
   let hintA = 0, hintX = 0, deerLook = 0;
   const prevSnow = Float32Array.from(S.snow);
 
   function update(lg, dt, t, sunAmt) {
-    acc += dt; const tick = acc >= 1 / 12, dtA = acc; if (tick) acc = 0;
+    const tick = true, dtA = dt; // 试玩后去掉了定格节奏：会被当成掉帧
     if (tick) updateSnow(t);
     [groundM, snowM].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
     // 流动的地方扬起雪粉
@@ -140,5 +139,5 @@ export function buildDio4(S, { style = 'wood' } = {}) {
     const d = lg.deer;
     hintX = d.why === 'crack' ? (S.ball ? S.ball.x : 290) : d.x + 30;
   }
-  return { group, update, hint, deer, lookAtCam() { deerLook = 1.8; }, puff, dispose() { group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } };
+  return { group, update, hint, deer, ball, lookAtCam() { deerLook = 1.8; }, puff, dispose() { group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } };
 }

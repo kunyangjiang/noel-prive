@@ -145,10 +145,8 @@ export function buildDio3() {
     // 鹿
     const d = lg.deer;
     const hop = d.hop ? Math.sin(Math.min(1, d.hopU) * Math.PI) * .1 : 0;
-    // 木雕小鹿也按定格的节奏（每秒 12 帧）动
-    stopT += dt;
-    if (stopT >= 1 / 12) {
-      const dtA = stopT; stopT = 0;
+    {
+      const dtA = dt;
       deer.root.position.set(X(d.x), Y(lg.surf(d.x)) + (d.x > POND.x0 && d.x < POND.x1 ? .004 : 0), DEER_Z);
       deer.update(dtA, { moving: d.moving, walk: d.walk, face: d.face, why: d.why, hop: hop / .13, lookAtCam: deerLook > 0 ? 1 : 0 }, t);
     }

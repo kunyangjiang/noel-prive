@@ -35,6 +35,7 @@ export function snowMaterial({ wetAttr = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: .92, metalness: 0 });
   m.userData.uniforms = { uSun: { value: 0 }, uTime: { value: 0 } };
   m.userData.wetAttr = wetAttr;
+  m.customProgramCacheKey = () => `snow|${wetAttr}`;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
@@ -77,6 +78,8 @@ export function feltMaterial({ color = 0xf1ece2, wetAttr = false, fluff = 0, kni
   const m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 1, metalness: 0, sheen, sheenRoughness: .62, sheenColor: c.clone().lerp(new THREE.Color(1, 1, 1), .45) });
   m.userData.uniforms = { uSun: { value: 0 }, uTime: { value: 0 } };
   m.userData.felt = true;
+  // three.js 按 onBeforeCompile 的源码缓存着色器：不同参数必须给不同的键，否则都会用第一个编译出来的版本
+  m.customProgramCacheKey = () => `felt|${wetAttr}|${fluff}|${knit}|${yarn}|${bump}`;
   m.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${wetAttr ? 'attribute float aWet;' : ''}\nvarying float vWet; varying vec3 vWP; varying vec3 vOP; varying vec3 vWN;`)
@@ -91,12 +94,12 @@ export function feltMaterial({ color = 0xf1ece2, wetAttr = false, fluff = 0, kni
           float fib = fn(p * vec3(150.0, 60.0, 150.0)) * .55 + fn(p * 95.0 + 7.0) * .45;
           float h = (fib - .5) * .0012 * fibAmp;
           tint = .9 + .16 * fib * fibAmp;
-          ${fluff ? `float lump = fn(p * 26.0) * .6 + fn(p * 61.0) * .4; float lump = fn(p * 18.0) * .55 + fn(p * 47.0) * .45; h += (lump - .5) * ${(0.014 * fluff).toFixed(4)} * (1.0 - .8 * w) * smoothstep(.03, .004, px); tint *= .88 + .2 * lump;` : ''}
+          ${fluff ? `float lump = fn(p * 18.0) * .55 + fn(p * 47.0) * .45; h += (lump - .5) * ${(0.014 * fluff).toFixed(4)} * (1.0 - .8 * w) * smoothstep(.03, .004, px); tint *= .88 + .2 * lump;` : ''}
           ${knit ? `vec3 an = abs(vWN); vec2 kq = an.y > .6 ? vWP.xz : (an.x > an.z ? vWP.zy : vWP.xy);
             float kh = knitH(kq * vec2(${(90 * knit).toFixed(1)}, ${(70 * knit).toFixed(1)})); float kf = smoothstep(.012, .003, px);
             h += kh * .0016 * kf; tint *= mix(1.0, .78 + .3 * kh, kf);` : ''}
           ${yarn ? `vec3 q = normalize(vOP); vec3 aq = abs(q); float s = aq.x > aq.y && aq.x > aq.z ? q.y + q.z * .3 : (aq.y > aq.z ? q.z + q.x * .3 : q.x + q.y * .3);
-            float yb = sin(s * 64.0) * .5 + .5; h += yb * .004; tint *= .8 + .25 * yb;` : ''}
+            float yb = sin(s * 30.0) * .5 + .5; yb = smoothstep(.1, .9, yb); h += yb * .009; tint *= .55 + .5 * yb;` : ''}
           return h * ${bump.toFixed(2)};
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>

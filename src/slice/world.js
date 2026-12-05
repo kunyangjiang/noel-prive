@@ -2,6 +2,7 @@
 // 两个场景：room（房间，被灯笼照亮）和 globe（球里，被“日月”照亮）——这样球里的昼夜不会被房间的灯打乱。
 import * as THREE from 'three';
 import { wood, lacquer, brass, snowMaterial, glassMaterial, backdropMaterial, feltMaterial, toFelt } from './mat.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 export const FLOOR_Y = -0.3636;                // 球里雪地的高度（设计坐标 y=530）
@@ -201,6 +202,12 @@ export function buildGlobeInterior() {
   const underKnit = feltMaterial({ color: 0xc9ced8, knit: .55 });
   function setStyle(style) {
     const felt = style === 'felt';
+    // 毛毡世界换成圆鼓鼓的形体（只做一次，之后切换显示）
+    firs.forEach((f, i) => {
+      if (!f.feltSet) { f.woodParts = [...f.group.children]; f.woodCaps = f.caps; f.feltSet = makeFeltFir(f.h, f.r, 100 + i); f.group.add(f.feltSet.group); }
+      f.woodParts.forEach(o => o.visible = !felt); f.feltSet.group.visible = felt; f.caps = felt ? f.feltSet.caps : f.woodCaps;
+    });
+    cabin.woodParts.forEach(o => o.visible = !felt); cabin.felt.visible = felt;
     [props, rim, under].forEach(root => root.traverse(o => {
       if (!o.isMesh) return;
       if (!o.userData.orig) o.userData.orig = o.material;
@@ -229,6 +236,57 @@ export function makeFir(h, r, seed = 1) {
   return { group: g, caps, h, r, shake: 0, capT: 1 };
 }
 
+/* ---------------- 毛毡冷杉：几层鼓鼓的软锥，顶上压着一团羊毛，挂两三颗朱红毡球 ---------------- */
+// 剖面：底边是圆的“枕头边”，往上收成圆头
+function puffyTier(tr, th) {
+  const pts = [];
+  const prof = [[0, 0], [tr * .55, -th * .03], [tr * .88, th * .02], [tr, th * .12], [tr * .93, th * .26], [tr * .7, th * .48], [tr * .4, th * .74], [tr * .14, th * .94], [0, th]];
+  // 用 Catmull-Rom 把剖面弄圆
+  const curve = new THREE.SplineCurve(prof.map(([x, y]) => new THREE.Vector2(x, y)));
+  curve.getPoints(18).forEach(p => pts.push(new THREE.Vector2(Math.max(0, p.x), p.y)));
+  pts[0].x = 0; pts[pts.length - 1].x = 0;
+  return new THREE.LatheGeometry(pts, 20);
+}
+export function makeFeltFir(h, r, seed = 1) {
+  const g = new THREE.Group();
+  const rr = rng(seed + 500);
+  const green = feltMaterial({ color: new THREE.Color().setHSL(.33 + rr() * .05, .32, .26 + rr() * .06).getHex() });
+  const trunk = new THREE.Mesh(new THREE.CapsuleGeometry(r * .17, h * .14, 4, 10), feltMaterial({ color: 0x6b4a32 })); trunk.position.y = h * .11; trunk.castShadow = true; g.add(trunk);
+  const tiers = 3, caps = [];
+  const wool = feltMaterial({ color: 0xf4f0e8, fluff: 1 });
+  const capGeo = new THREE.SphereGeometry(1, 14, 10); capGeo.scale(1, .55, 1);
+  for (let i = 0; i < tiers; i++) {
+    const k = i / tiers, th = h * .42, tr = r * 1.08 * (1 - k * .55);
+    const y = h * .14 + k * h * .5;
+    const tier = new THREE.Mesh(puffyTier(tr, th), green); tier.position.y = y; tier.castShadow = true; tier.receiveShadow = true; g.add(tier);
+    const cap = new THREE.Mesh(capGeo, wool); cap.position.y = y + th * .78; cap.userData.base = tr * .34; cap.castShadow = true; g.add(cap);
+    caps.push(cap);
+  }
+  // 朱红的小毡球
+  const red = feltMaterial({ color: 0xb8352a });
+  for (let i = 0; i < 3; i++) {
+    const a = rr() * 6.28, k = .2 + i * .25, tr = r * 1.08 * (1 - k * .9) * .95, y = h * (.2 + k * .55);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r * .11, 10, 8), red); b.position.set(Math.cos(a) * tr, y, Math.sin(a) * tr); g.add(b);
+  }
+  return { group: g, caps };
+}
+
+/* ---------------- 毛毡小屋：圆角的墙、两片鼓鼓的屋顶、一个羊毛雪枕头 ---------------- */
+function makeFeltCabin(winM) {
+  const g = new THREE.Group();
+  const wall = feltMaterial({ color: 0x9a5a36 }), roofM = feltMaterial({ color: 0xa8382c }), wool = feltMaterial({ color: 0xf4f0e8, fluff: 1 });
+  const body = new THREE.Mesh(new RoundedBoxGeometry(.19, .14, .15, 4, .03), wall); body.position.y = .07; body.castShadow = true; body.receiveShadow = true; g.add(body);
+  [-1, 1].forEach(s => {
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(.15, .035, .2, 4, .016), roofM);
+    slab.position.set(s * .052, .175, 0); slab.rotation.z = -s * .62; slab.castShadow = true; g.add(slab);
+  });
+  const pillow = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), wool); pillow.scale.set(.06, .026, .1); pillow.position.set(0, .235, 0); g.add(pillow);
+  const chim = new THREE.Mesh(new THREE.CapsuleGeometry(.017, .05, 4, 10), feltMaterial({ color: 0x6e5a52 })); chim.position.set(.055, .24, -.03); chim.castShadow = true; g.add(chim);
+  [[-.05, .08], [.05, .08]].forEach(([x, y]) => { const wn = new THREE.Mesh(new RoundedBoxGeometry(.038, .044, .01, 2, .004), winM); wn.position.set(x, y, .077); g.add(wn); });
+  const door = new THREE.Mesh(new RoundedBoxGeometry(.044, .075, .012, 2, .006), feltMaterial({ color: 0x4a2c1c })); door.position.set(0, .04, .077); g.add(door);
+  return g;
+}
+
 /* ---------------- 小木屋 ---------------- */
 function makeCabin() {
   const g = new THREE.Group();
@@ -246,5 +304,7 @@ function makeCabin() {
   const smoke = [];
   const smM = new THREE.MeshBasicMaterial({ color: 0xd8dde4, transparent: true, opacity: 0, depthWrite: false });
   for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(.018, 8, 6), smM.clone()); s.position.set(.05, .27, -.03); s.userData.t = -1; g.add(s); smoke.push(s); }
-  return { group: g, winM, lamp, smoke, flicker: 0 };
+  const woodParts = [...g.children].filter(o => o !== lamp && !smoke.includes(o));
+  const felt = makeFeltCabin(winM); felt.visible = false; g.add(felt);
+  return { group: g, winM, lamp, smoke, flicker: 0, woodParts, felt };
 }
