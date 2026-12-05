@@ -16,9 +16,19 @@ const comp = createCompositor(canvas);
 if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no webgl'); }
 
 /* ---------- 尺寸与栅格化 ---------- */
-let pxScale = 1;
+// 构图固定在 390×844 的设计坐标里；屏幕更宽或更高时，画框向外延展填满屏幕。
+// 延展有上限（宽 1.5 倍、高 1.3 倍），超出才留黑边（如电脑横屏）。
+const view = { x: 0, y: 0, w: W, h: H };
+function computeView(vw, vh) {
+  const a = vw / vh;
+  let w = W, h = H;
+  if (a > W / H) w = Math.min(W * 1.5, H * a);
+  else h = Math.min(H * 1.3, W / a);
+  return { x: -(w - W) / 2, y: -(h - H) / 2, w, h };
+}
+let rasterKey = '';
 async function rasterize(kind, pw, ph) {
-  const blob = new Blob([build(kind, pw, ph)], { type: 'image/svg+xml' });
+  const blob = new Blob([build(kind, pw, ph, view)], { type: 'image/svg+xml' });
   const url = URL.createObjectURL(blob);
   const img = new Image();
   img.src = url;
@@ -29,15 +39,18 @@ async function rasterize(kind, pw, ph) {
 let layoutToken = 0;
 async function layout() {
   const vw = innerWidth, vh = innerHeight;
-  const s = Math.min(vw / W, vh / H);
-  const cw = Math.round(W * s), ch = Math.round(H * s);
+  Object.assign(view, computeView(vw, vh));
+  over.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  const s = Math.min(vw / view.w, vh / view.h);
+  const cw = Math.round(view.w * s), ch = Math.round(view.h * s);
   stage.style.width = cw + 'px';
   stage.style.height = ch + 'px';
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
   canvas.width = pw; canvas.height = ph;
-  if (Math.abs(pw / W - pxScale) < 0.01 && layoutToken) return;
-  pxScale = pw / W;
+  const key = `${pw}x${ph}`;
+  if (key === rasterKey) return;
+  rasterKey = key;
   const my = ++layoutToken;
   const t0 = performance.now();
   const [b, r, m] = await Promise.all([rasterize('base', pw, ph), rasterize('reveal', pw, ph), rasterize('mask', pw, ph)]);
@@ -75,7 +88,7 @@ function clampToWindow(x, y) {
 let drag = null;
 function toDesign(e) {
   const r = stage.getBoundingClientRect();
-  return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H];
+  return [view.x + (e.clientX - r.left) / r.width * view.w, view.y + (e.clientY - r.top) / r.height * view.h];
 }
 stage.addEventListener('pointerdown', e => {
   const [x, y] = toDesign(e);
@@ -134,7 +147,7 @@ function frame(now) {
     if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]);
   });
 
-  if (ready) comp.draw({ design: [W, H], lights, amb, frameAmb, time: t });
+  if (ready) comp.draw({ view, lights, amb, frameAmb, time: t });
   lanternView.update({ x: lantern.x, y: lantern.y, swing: lantern.swing, lit: ease(lantern.lit), flick: lf, hint: .5 + .5 * Math.sin(t * 2.2) });
   candles.forEach((c, i) => flameViews[i].update(ease(c.level), flick(t, c.phase)));
 

@@ -12,7 +12,7 @@ const FS = `
 precision mediump float;
 varying vec2 vUv;
 uniform sampler2D uBase, uReveal, uMask;
-uniform vec2 uDesign;            // 390, 844
+uniform vec4 uView;              // 可见区域（设计坐标）：x, y, w, h
 uniform vec4 uL[${MAX_LIGHTS}];  // x, y, 半径, 强度（设计坐标）
 uniform int uN;
 uniform float uAmb, uFrameAmb, uTime;
@@ -20,7 +20,7 @@ uniform float uAmb, uFrameAmb, uTime;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
 
 void main(){
-  vec2 p = vUv * uDesign;
+  vec2 p = uView.xy + vUv * uView.zw;
   vec3 base = texture2D(uBase, vUv).rgb;
   vec3 rev  = texture2D(uReveal, vUv).rgb;
   vec4 m    = texture2D(uMask, vUv);
@@ -91,7 +91,7 @@ export function createCompositor(canvas) {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   const U = {};
-  ['uBase','uReveal','uMask','uDesign','uL','uN','uAmb','uFrameAmb','uTime'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+  ['uBase','uReveal','uMask','uView','uL','uN','uAmb','uFrameAmb','uTime'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
   gl.uniform1i(U.uBase, 0); gl.uniform1i(U.uReveal, 1); gl.uniform1i(U.uMask, 2);
 
   const tex = [0, 1, 2].map(unit => {
@@ -116,12 +116,12 @@ export function createCompositor(canvas) {
       gl.bindTexture(gl.TEXTURE_2D, tex[unit]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     },
-    draw({ design, lights, amb, frameAmb, time }) {
+    draw({ view, lights, amb, frameAmb, time }) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       const n = Math.min(lights.length, MAX_LIGHTS);
       lightArr.fill(0);
       for (let i = 0; i < n; i++) lightArr.set(lights[i], i * 4);
-      gl.uniform2f(U.uDesign, design[0], design[1]);
+      gl.uniform4f(U.uView, view.x, view.y, view.w, view.h);
       gl.uniform4fv(U.uL, lightArr);
       gl.uniform1i(U.uN, n);
       gl.uniform1f(U.uAmb, amb);

@@ -127,9 +127,11 @@ function defs(svg) {
   </pattern>`;
 }
 
-function frame(g) {
-  el(g, 'rect', { width: W, height: H, fill: 'url(#punch)' });
-  [[20,20],[370,20],[20,824],[370,824]].forEach(([x, y]) => {
+function frame(g, v) {
+  // 画框随屏幕比例向外延展：多出来的都是素金休息区，窗与构图不动
+  el(g, 'rect', { x: v.x, y: v.y, width: v.w, height: v.h, fill: 'url(#punch)' });
+  const x0 = v.x, y0 = v.y, x1 = v.x + v.w, y1 = v.y + v.h;
+  [[x0+20,y0+20],[x1-20,y0+20],[x0+20,y1-20],[x1-20,y1-20]].forEach(([x, y]) => {
     el(g, 'rect', { x: x-7, y: y-7, width: 14, height: 14, fill: INK });
     el(g, 'rect', { x: x-3, y: y-3, width: 6, height: 6, fill: GL });
   });
@@ -147,8 +149,8 @@ function frame(g) {
       y += k % 3 === 0 ? 16 : 11; k++;
     }
   });
-  el(g, 'rect', { x: 6, y: 6, width: 378, height: 832, fill: 'none', stroke: GD, 'stroke-width': 1.2 });
-  el(g, 'rect', { x: 10, y: 10, width: 370, height: 824, fill: 'none', stroke: GL, 'stroke-width': .6, opacity: .8 });
+  el(g, 'rect', { x: x0 + 6, y: y0 + 6, width: v.w - 12, height: v.h - 12, fill: 'none', stroke: GD, 'stroke-width': 1.2 });
+  el(g, 'rect', { x: x0 + 10, y: y0 + 10, width: v.w - 20, height: v.h - 20, fill: 'none', stroke: GL, 'stroke-width': .6, opacity: .8 });
   // 拱肩：大枝 + 星
   [-1, 1].forEach(s => {
     for (let k = 0; k < 8; k++) {
@@ -292,8 +294,8 @@ function plaque(g) {
   el(g, 'path', { d: 'M238,773 L238,806 L252,806 q4,0 4,-4 q0,-3 -3,-3', ...L });
 }
 
-function maskArt(svg) {
-  el(svg, 'rect', { width: W, height: H, fill: '#000' });
+function maskArt(svg, v) {
+  el(svg, 'rect', { x: v.x, y: v.y, width: v.w, height: v.h, fill: '#000' });
   el(svg, 'path', { d: WINDOW_PATH, fill: '#f00' });
   // 星：G 通道 = 自发光强度
   const st = el(svg, 'g', { 'clip-path': 'url(#win)' });
@@ -303,16 +305,16 @@ function maskArt(svg) {
 }
 
 /** 生成一张 SVG 字符串，按 px 尺寸输出（栅格化时清晰） */
-export function build(kind, pxW, pxH) {
+export function build(kind, pxW, pxH, view = { x: 0, y: 0, w: W, h: H }) {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('xmlns', NS);
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.setAttribute('width', pxW);
   svg.setAttribute('height', pxH);
   defs(svg);
-  if (kind === 'mask') { maskArt(svg); return new XMLSerializer().serializeToString(svg); }
+  if (kind === 'mask') { maskArt(svg, view); return new XMLSerializer().serializeToString(svg); }
 
-  frame(el(svg, 'g', {}));
+  frame(el(svg, 'g', {}), view);
   const win = el(svg, 'g', { 'clip-path': 'url(#win)' });
   el(win, 'rect', { x: 40, y: 50, width: 310, height: 700, fill: 'url(#night)' });
   sky(el(win, 'g', {}));
