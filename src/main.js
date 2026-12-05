@@ -14,6 +14,9 @@ const canvas = document.getElementById('gl');
 const over = document.getElementById('over');
 const dbg = document.getElementById('dbg');
 if (DEBUG) dbg.hidden = false;
+let lastError = '';
+addEventListener('error', e => { lastError = `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`; });
+addEventListener('unhandledrejection', e => { lastError = String(e.reason && (e.reason.message || e.reason)); });
 
 const comp = createCompositor(canvas);
 if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no webgl'); }
@@ -311,7 +314,7 @@ function frame(ms) {
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);
     if (fpsAcc > .5) {
-      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''} · 声音 ${audio.state} · 震动 ${haptics.mode}`;
+      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''} · 声音 ${audio.state} · 震动 ${haptics.mode}${lastError ? ' · 报错 ' + lastError : ''}`;
       fpsAcc = 0; fpsN = 0; worst = 0;
     }
   }

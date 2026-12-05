@@ -16,8 +16,10 @@ function silentWav() {
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 }
 
-export function createAudio() {
+/** opts.session / opts.keepAlive：设为 false 可关掉对应的静音键处理（诊断用） */
+export function createAudio(opts = {}) {
   let ctx = null, master, verb, layers = [], keepAlive = null, noise = null;
+  const history = [];
   // 一段 2 秒的白噪声，所有"气声"共用，从随机位置开始播
   function noiseSrc() {
     if (!noise) {
@@ -125,7 +127,13 @@ export function createAudio() {
   }
 
   return {
-    get state() { return ctx ? ctx.state + (navigator.audioSession ? '/session' : '') + (keepAlive ? (keepAlive.paused ? '/keepalive停' : '/keepalive') : '') : '未启动'; },
+    get state() {
+      if (!ctx) return '未启动';
+      const s = navigator.audioSession ? `/session=${navigator.audioSession.type}` : '/无session';
+      const k = keepAlive ? (keepAlive.paused ? '/保活停' : '/保活') : '';
+      return ctx.state + s + k + (history.length ? ` [${history.join('>')}]` : '');
+    },
+    get ctx() { return ctx; },
     /**
      * 必须在用户手势里调用。注意 iOS 只认手指"抬起"（pointerup / touchend）为有效手势，
      * 按下（pointerdown）时创建的 AudioContext 会一直挂起，所以按下和抬起都要调用。
@@ -141,15 +149,17 @@ export function createAudio() {
       // iOS 静音键：Web Audio 默认归为"环境音"，静音键一开就没声音。
       // 新系统可直接声明为"播放"类；旧系统用一段循环的无声音频把会话切到播放类。
       // 两种办法在 iOS 上同时用：微信等内置浏览器里 audioSession 可能存在却不生效。
-      if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+      if (opts.session !== false && navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
       const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      if (iOS) {
+      if (iOS && opts.keepAlive !== false) {
         keepAlive = new Audio(silentWav());
         keepAlive.loop = true;
         keepAlive.setAttribute('playsinline', '');
         keepAlive.play().catch(() => {});
       }
       ctx = new AC();
+      history.push(ctx.state);
+      ctx.onstatechange = () => { history.push(ctx.state); if (history.length > 6) history.shift(); };
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -18; comp.ratio.value = 3;
       master = ctx.createGain(); master.gain.value = .9;

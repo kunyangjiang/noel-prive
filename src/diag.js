@@ -1,0 +1,66 @@
+// 诊断页：把"声音能否启动 / 静音键 / 真实音效 / 震动"拆开逐项测试。
+import { createAudio } from './audio.js';
+import { createHaptics } from './haptics.js';
+
+const logEl = document.getElementById('log');
+const log = (...a) => { logEl.textContent += a.join(' ') + '\n'; };
+addEventListener('error', e => log('报错:', e.message, `${e.filename || ''}:${e.lineno || ''}`));
+addEventListener('unhandledrejection', e => log('Promise 报错:', e.reason && (e.reason.message || e.reason)));
+
+const AC = window.AudioContext || window.webkitAudioContext;
+const env = () => [
+  `UA: ${navigator.userAgent}`,
+  `AudioContext: ${AC ? '有' : '无'}`,
+  `audioSession: ${navigator.audioSession ? 'type=' + navigator.audioSession.type : '无'}`,
+  `navigator.vibrate: ${typeof navigator.vibrate === 'function' ? '有' : '无'}`,
+  `开关(switch)支持: ${'switch' in HTMLInputElement.prototype ? '有' : '未知/无'}`,
+].join('\n');
+const refreshEnv = () => { document.getElementById('env').textContent = env(); };
+refreshEnv();
+
+const haptics = createHaptics();
+let real = null;          // 网站实际用的声音模块
+const getReal = () => { if (!real) real = createAudio(); real.unlock(); return real; };
+
+// 一段测试音：柔和的 440Hz，0.6 秒
+async function tone(ctx) {
+  if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) { log('resume 失败:', e.message); } }
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  o.frequency.value = 440;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.25, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + .6);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + .65);
+  return ctx.state;
+}
+
+const tests = [
+  ['1 基础测试音（不处理静音键）', async () => {
+    const ctx = new AC(); const s = await tone(ctx);
+    setTimeout(() => ctx.close(), 1000);
+    return `状态 ${s}。静音键关着应该有声，开着可能无声`;
+  }],
+  ['2 设为"播放类"后的测试音', async () => {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    const ctx = new AC(); const s = await tone(ctx);
+    setTimeout(() => ctx.close(), 1000);
+    refreshEnv();
+    return `状态 ${s}，session=${navigator.audioSession ? navigator.audioSession.type : '无'}`;
+  }],
+  ['3 网站真实代码：点灯笼声', async () => { const a = getReal(); a.ignite(); return a.state; }],
+  ['4 网站真实代码：点蜡烛声', async () => { const a = getReal(); a.wick(1); return a.state; }],
+  ['5 网站真实代码：草编星', async () => { const a = getReal(); a.wick(.45); a.pluck(2, .7, .04); return a.state; }],
+  ['6 网站真实代码：背景和声 开', async () => { const a = getReal(); a.setLevel(3); return a.state + '（约 3 秒内渐强）'; }],
+  ['7 背景和声 关', async () => { const a = getReal(); a.setLevel(0); return a.state; }],
+  ['8 震动：在点击里触发', async () => { haptics.kindle(); return `方式 ${haptics.mode}`; }],
+  ['9 震动：延迟 0.5 秒触发（模拟拖动中点亮）', async () => { setTimeout(() => haptics.kindle(), 500); return `方式 ${haptics.mode}`; }],
+];
+
+const box = document.getElementById('tests');
+tests.forEach(([name, fn]) => {
+  const row = document.createElement('div'); row.className = 'row';
+  const b = document.createElement('button'); b.textContent = name;
+  const r = document.createElement('span'); r.className = 'res'; r.textContent = '—';
+  b.addEventListener('click', async () => {
+    try { r.textContent = await fn(); } catch (e) { r.textContent = '出错: ' + e.message; log(name, '出错:', e.message); }
+  });
+  row.append(b, r); box.appendChild(row);
+});

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>声音与震动诊断</title>
+<style>
+  body { margin: 0; padding: 16px; background: #0b0f13; color: #e8dcc0; font: 15px/1.5 -apple-system, "PingFang SC", sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 6px; color: #e3c77c; }
+  p.note { margin: 0 0 14px; color: #a99f8f; font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  button { flex: 0 0 auto; min-width: 54%; padding: 12px 10px; font: inherit; color: #0b0f13; background: #c9a24e; border: 0; border-radius: 8px; text-align: left; }
+  button:active { background: #e3c77c; }
+  .res { font-size: 13px; color: #cdbf95; word-break: break-all; }
+  h2 { font-size: 14px; color: #e3c77c; margin: 18px 0 4px; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #111820; padding: 8px; border-radius: 6px; margin: 0; }
+</style>
+</head>
+<body>
+<h1>声音与震动诊断</h1>
+<p class="note">请按顺序从上往下点，每个按钮点一次。听到声音、感觉到震动就在心里记下"有/无"。最后把页面截图发给我。</p>
+<div id="tests"></div>
+<h2>环境</h2>
+<pre id="env"></pre>
+<h2>记录</h2>
+<pre id="log"></pre>
+<script type="module" src="/src/diag.js"></script>
+</body>
+</html>
