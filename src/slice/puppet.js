@@ -7,7 +7,7 @@ import { createLogic2, SHELF } from './logic2.js';
 import { buildDio2 } from './dio2.js';
 import { createSfx } from './sfx.js';
 import { createLog, showSummary } from '../greybox/log.js';
-import { injectCss } from './main.js';
+import { injectCss, startSlice } from './main.js';
 
 const NAMES = ['2-1 长影', '2-2 桥下', '2-3 转盘'];
 const HINT_AT = [30, 55, 85];
@@ -123,7 +123,7 @@ export function startPuppet() {
     $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
   };
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
-  $('.sl-again').onclick = () => { $('.sl-end').classList.remove('on'); mode = 'play'; modeT = 0; dim = 1; enterStage(0, false); };
+  $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); mode = 'play'; modeT = 0; dim = 1; enterStage(0, false); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);
   function segDots() {
     $('.sl-dots').innerHTML = NAMES.map((s, i) => `<i class="${i === lg.S.si ? 'on' : i < lg.S.si ? 'past' : ''}" data-i="${i}"></i>`).join('');
@@ -154,8 +154,25 @@ export function startPuppet() {
       D.fade = 1 - ease((t - 1.3) / .5);
       lg.S.goalPulse = Math.min(1, t / 1.5);
       if (t > 1.6 && !c.flash) { c.flash = true; sfx.flump(); }
-      if (t > 5.2) { cut = null; mode = 'end'; $('.sl-end').classList.add('on'); }
+      // 球里的光铺满画面之后，交给第 3 关：一层同色的光盖住，戏台在光后面收走，球里的世界在光后面亮起来
+      flashEl.style.opacity = String(ease((t - 3.4) / 1.0));
+      if (t > 4.5) { cut = null; handOff(); }
     }
+  }
+
+  // ---------- 交给第 3 关（同一个页面里接着走，声音和试玩记录也接着用） ----------
+  const flashEl = document.createElement('div');
+  flashEl.style.cssText = 'position:fixed;inset:0;background:#e4ecf6;opacity:0;pointer-events:none;z-index:5';
+  document.body.appendChild(flashEl);
+  let alive = true;
+  function handOff() {
+    alive = false; mode = 'gone';
+    removeEventListener('resize', resize);
+    ui.remove(); cv.remove();
+    scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.uniforms && o.material.uniforms.map && o.material.uniforms.map.value) o.material.uniforms.map.value.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+    renderer.dispose();
+    log.save();
+    startSlice({ arrive: true, sfx, log, flash: flashEl });
   }
 
   // ---------- 主循环 ----------
@@ -164,8 +181,8 @@ export function startPuppet() {
   enterStage(startStage, false);
   introShot(0, shot); cam.pos.copy(shot.pos); cam.look.copy(shot.look);
 
-  let last = performance.now(), stepT = 0, virtualMs = null;
-  function loop(ms) { requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
+  let last = performance.now(), stepT = 0, virtualMs = q.has('freeze') ? performance.now() : null;   // &freeze：只用于截图检查
+  function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
   function frame(ms) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
     modeT += dt;
@@ -214,7 +231,7 @@ export function startPuppet() {
     renderer.render(scene, camera);
   }
   requestAnimationFrame(loop);
-  const advance = sec => { if (virtualMs === null) virtualMs = last; const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { virtualMs += 1000 / 60; frame(virtualMs); } };
+  const advance = sec => { if (virtualMs === null) virtualMs = last; const n = Math.round(sec * 60); for (let i = 0; i < n && alive; i++) { virtualMs += 1000 / 60; frame(virtualMs); } };
   const realtime = () => { virtualMs = null; last = performance.now(); };
   window.__pp.dbg = { lg, dio, renderer, camera, advance, realtime, get mode() { return mode; } };
 }

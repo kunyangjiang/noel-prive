@@ -20,9 +20,11 @@ const SEGS = [
 const HINT_AT = [30, 55, 85];
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
-export function startSlice() {
+// opts.arrive：从第 2 关（皮影）接过来——不放开场，影子鹿直接落进球里（也可以用 ?slice&arrive 单独看）
+export function startSlice(opts = {}) {
   const q = new URLSearchParams(location.search);
   const PLAYTEST = q.has('playtest');
+  const ARRIVE = !!opts.arrive || q.has('arrive');
   document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');
   document.body.style.cssText += ';margin:0;background:#06080c;overflow:hidden;touch-action:none';
   injectCss();
@@ -40,8 +42,8 @@ export function startSlice() {
   const shell = buildGlobeShell(); room.scene.add(shell.base);
   const interior = buildGlobeInterior();
   const glassScene = new THREE.Scene(); glassScene.add(shell.glass);
-  const sfx = createSfx();
-  const log = createLog(); window.__sl = { log };
+  const sfx = opts.sfx || createSfx();
+  const log = opts.log || createLog(); window.__sl = { log };
 
   // 终章的远景：冰湖上的大树（第 5 关的入口），平时不在场景里
   const finale = (() => {
@@ -290,10 +292,66 @@ export function startSlice() {
   startSeg(segI);
   gameShot(cam); cam.pos.copy(cam.pos); introShot(0, cam);
 
+  // ---------- 落进光里（第 2 关 → 第 3 关） ----------
+  //   0–0.8   光幕变薄，看见球里的白天
+  //   0.3–1.9 黑色、扁平的影子鹿从上面飘落（像一片纸，轻轻摆），落在起点的雪上
+  //   2.0–3.3 日光照到它：从影子长出体积，从黑长出漆色，身上走过一道暖光；旋转塔被推着转起来
+  //   2.8     它回头看你
+  //   3.4–5.6 镜头退到游玩的位置
+  const arrive = { on: false, mats: [], k: 0 };
+  const ARR_T = 5.6;
+  // 近景对着鹿落下的地方；距离按屏幕比例算（竖屏横向视野很窄），之后拉开到游玩镜头，旋转塔转着进画
+  // 从高处往下看：黑色的影子落在白雪上，对比最强
+  const arriveLook = () => new THREE.Vector3(X(lg.deer.x) + .03, FLOOR_Y + .08, .16);
+  function arriveShot(out) {
+    const L = arriveLook(), t2 = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const dist = Math.max(.25 / (t2 * camera.aspect), .24 / t2), yaw = -.12, pitch = .5;
+    out.look.copy(L); out.pos.set(L.x + Math.sin(yaw) * Math.cos(pitch) * dist, L.y + Math.sin(pitch) * dist, L.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+    return out;
+  }
+  function beginArrive() {
+    mode = 'arrive'; modeT = 0; arrive.on = true; segI === 0 || startSeg(0);
+    $('.sl-start').style.display = 'none';
+    arrive.mats = [];
+    dio.deer.root.traverse(o => { if (o.isMesh && !arrive.mats.some(m => m.m === o.material)) arrive.mats.push({ m: o.material, c: o.material.color.clone(), r: o.material.roughness, e: o.material.emissive.clone() }); });
+    arriveShot(cam); arrive.flash = opts.flash || null;
+  }
+  const BLACK = new THREE.Color(0x020101), GLOW = new THREE.Color(1, .62, .28);
+  function updateArrive(t, dt, time) {
+    const R = dio.deer.root, base = R.position.clone();
+    // 光幕
+    if (arrive.flash) { arrive.flash.style.opacity = String(1 - ease(t / .8)); if (t > .85) { arrive.flash.remove(); arrive.flash = null; } }
+    // 飘落
+    const fall = ease((t - .3) / 1.6);
+    R.position.y = base.y + (1 - fall) * .75;
+    R.rotation.z = Math.sin(time * 4.2) * .28 * (1 - fall);
+    R.position.x = base.x + Math.sin(time * 2.1) * .05 * (1 - fall);
+    if (t >= 1.9 && !arrive.landed) { arrive.landed = true; sfx.flump(); interior.stirFlakes(.25); }
+    // 长出体积和颜色（带一点回弹），一道暖光从身上走过
+    const g = clamp((t - 2.0) / 1.3, 0, 1);
+    const depth = g <= 0 ? .03 : g >= 1 ? 1 : .03 + .97 * (1 - Math.exp(-5 * g) * Math.cos(6 * g));
+    R.scale.set(.13, .13, .13 * depth);
+    const col = ease(g), glow = Math.sin(clamp((t - 2.0) / 1.2, 0, 1) * Math.PI);
+    arrive.mats.forEach(a => { a.m.color.lerpColors(BLACK, a.c, col); a.m.roughness = 1 - (1 - a.r) * col; a.m.emissive.copy(a.e).lerp(GLOW, glow * .55); });
+    if (t >= 2.0 && !arrive.grew) { arrive.grew = true; sfx.bump(); sfx.swell(); interior.pyramid.speed = 1.9; }
+    if (t >= 2.8 && !arrive.looked) { arrive.looked = true; dio.lookAtCam(); sfx.hop(); }
+    // 日光照到它的那一下：球里的太阳亮一下
+    interior.sun.intensity += glow * 1.4;
+    if (t >= ARR_T) endArrive();
+  }
+  function endArrive() {
+    arrive.on = false; mode = 'play'; modeT = 0;
+    const R = dio.deer.root; R.scale.setScalar(.13); R.rotation.z = 0;
+    arrive.mats.forEach(a => { a.m.color.copy(a.c); a.m.roughness = a.r; a.m.emissive.copy(a.e); });
+    if (arrive.flash) { arrive.flash.remove(); arrive.flash = null; }
+    log.state('影子鹿落进球里，长成木鹿');
+  }
+  if (ARRIVE) beginArrive();
+
   let last = performance.now(), stepT = 0;
   const sunDir = new THREE.Vector3(), cWarm = new THREE.Color(1, .84, .62), cCold = new THREE.Color(.58, .7, 1), tmpC = new THREE.Color();
   // 调试步进：窗口在后台时浏览器会把动画降到每秒一帧，用它按 60 帧推进同一个主循环（只用于检查画面）
-  let virtualMs = null;
+  let virtualMs = q.has('freeze') ? performance.now() : null;   // &freeze：只用于截图检查，时间只在调试步进时走
   function loop(ms) { requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
   function frame(ms) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
@@ -303,7 +361,7 @@ export function startSlice() {
     const bounds = lampBounds();
     const operable = mode === 'play';
     log.tick(dt, { down: !!gesture, operable });
-    if (lg) lg.update(mode === 'play' || mode === 'end' ? dt : dt * .5, bounds);
+    if (lg) lg.update(mode === 'arrive' ? 0 : mode === 'play' || mode === 'end' ? dt : dt * .5, bounds);   // 落进来的时候规则不走，鹿不会自己出发
     lampPos = { x: lg.L.x, y: lg.L.y };
 
     // 摇一摇（第 3 关是纯玩具；第 4 关由规则接管）
@@ -335,7 +393,12 @@ export function startSlice() {
     }
 
     // ---- 镜头 ----
-    if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shotTmp); cam.pos.copy(shotTmp.pos); cam.look.copy(shotTmp.look); if (mode === 'intro' && modeT > 7.4) { mode = 'play'; modeT = 0; } }
+    if (mode === 'arrive') {
+      // 先贴近看鹿落下、长出来，再退到游玩的位置
+      const a = arriveShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), b = gameShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), u = ease((modeT - 3.4) / 2.2);
+      a.pos.y += (1 - ease((modeT - .2) / 1.9)) * .18;   // 跟着它往下落一点
+      cam.pos.lerpVectors(a.pos, b.pos, u); cam.look.lerpVectors(a.look, b.look, u);
+    } else if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shotTmp); cam.pos.copy(shotTmp.pos); cam.look.copy(shotTmp.look); if (mode === 'intro' && modeT > 7.4) { mode = 'play'; modeT = 0; } }
     else {
       if (!cam.frozenAt) gameShot(shotTmp);
       if (trans && trans.next >= 0 && trans.kind === 'wool') {
@@ -386,6 +449,7 @@ export function startSlice() {
     // 球里的东西
     const sunAmt = up && T > -.3 ? 1 : 0;
     if (dio) dio.update(lg, dt, t, sunAmt);
+    if (mode === 'arrive') updateArrive(modeT, dt, t);
     shell.knobGlow.material.opacity = ((!everRocked && segI === 0 && modeT > 20) || (!everTilted && segI === 1)) && mode === 'play' ? .12 + .1 * Math.sin(t * 3.5) : 0;
     $('.sl-hand').classList.toggle('on', mode === 'play' && segI === 1 && !everTilted && modeT > 8);
     if (mode === 'play' && segI === 1 && !everTilted && $('.sl-hand').classList.contains('on')) placeHand();
