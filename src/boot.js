@@ -4,6 +4,12 @@ if (q.get('scene') === 'greet') {
   document.getElementById('stage').style.display = 'none';
   document.body.style.background = '#05080b';
   import('./art/greeting.js').then(m => m.showGreeting());
+} else if (q.get('scene') === 'village') {
+  Promise.all([import('./scenes/village.js'), import('./audio.js')]).then(([{ createVillage }, { createAudio }]) => {
+    document.getElementById('stage').style.display = 'none';
+    const v = createVillage(document.body, createAudio(), { onDone: () => console.log('village done') });
+    window.__v = v;
+  });
 } else if (q.get('scene') === 'ice') {
   Promise.all([import('./scenes/ice.js'), import('./audio.js')]).then(([{ createIce }, { createAudio }]) => {
     document.getElementById('stage').style.display = 'none';

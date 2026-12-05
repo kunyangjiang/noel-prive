@@ -190,6 +190,20 @@ export function createAudio(opts = {}) {
     /** 小鸟醒来：一下很轻的抖羽 */
     ruffle() { if (!ctx) return; flutter(ctx.currentTime, 2, .45); },
     purr(on) { if (!ctx) return; on ? purrStart() : purrStop(); },
+    /** 踩雪：一小团低通噪声，压下去的那一下再带几粒细碎 */
+    step(vel = 1) {
+      if (!ctx) return;
+      const t = ctx.currentTime + Math.random() * .02;
+      const src = noiseSrc();
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700 + Math.random() * 500;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.05 * vel, t + .03);
+      g.gain.exponentialRampToValueAtTime(.0001, t + .16 + Math.random() * .05);
+      src.connect(lp); lp.connect(g); g.connect(master);
+      src.start(t, Math.random()); src.stop(t + .25);
+      crackles(t + .02, 3, .1, .35 * vel);
+    },
     get state() {
       if (!ctx) return '未启动';
       const s = navigator.audioSession ? `/session=${navigator.audioSession.type}` : '/无session';

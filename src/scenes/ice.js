@@ -147,7 +147,8 @@ void main(){
   float star = smoothstep(.06 + .5 * (tips + tips2), 0.0, r);
   float glow = exp(-r * 5.0) * .9 + exp(-r * 1.8) * .25;
   float rot = .5 + .5 * sin(a * 8.0 + uTime * .7);
-  vec3 col = vec3(1.0, .9, .7) * (star * 1.6 + glow * (.45 + .1 * rot));
+  float edge = smoothstep(1.0, .55, r);                 // 光晕在贴片边缘前衰减到 0，不留方块
+  vec3 col = vec3(1.0, .9, .7) * (star * 1.6 + glow * (.45 + .1 * rot)) * edge;
   gl_FragColor = vec4(col * uStar, 1.0);
 }`;
 
