@@ -3,7 +3,8 @@
 // 规则：在天上拖动 → 那个“太阳”沿穹顶移动。
 //   穹顶像透镜：把光聚成冰面上的一个光斑（在太阳那一侧）；光斑停留处冰会化开。
 //   光束被树冠挡住时，光斑就没有了（所以树脚下永远照不到）。
-//   冰下冻着光点；冰化开，光点浮起来，**朝太阳飘**；碰到还暗着的枝就把它点亮。没碰到的会落回冰里，不会浪费。
+//   冰下冻着光点；冰化开，光点浮起来悬着；拖动太阳时能看到它们的路线；松手 → 朝太阳直线飞，碰到还暗着的枝就把它点亮。
+//   没碰到的会落回冰里，不会浪费。
 // 目标：点亮树冠最下面靠近树干的几处（只有让光点从侧面、贴着地飘进树冠底下才碰得到）；
 //       树从里面亮起来以后，它自己的热会化开树根下的冰——最后一颗光（你灯笼的火）从那里升上树顶。
 // 其他枝点亮哪些、先点哪边，由你决定（树的样子每次不同）。
@@ -36,12 +37,36 @@ export function level5({ audio, log, done }) {
   const seen = new Set(); const once = (k, m) => { if (!seen.has(k)) { seen.add(k); log.state(m); } };
 
   const sunPos = () => [DC.x + Math.cos(ang) * (DR + 40), DC.y + Math.sin(ang) * (DR + 40)];
+  const aimPos = () => [DC.x + Math.cos(angT) * (DR + 40), DC.y + Math.sin(angT) * (DR + 40)];   // 手指指向的位置（太阳正往那里去）：瞄准和放飞都按它算
   const entry = () => [DC.x + Math.cos(ang) * DR, DC.y + Math.sin(ang) * DR];
   const spotX = () => DC.x + Math.cos(ang) * 192;          // 光斑落在太阳那一侧的冰面上（树冠正下方永远照不到）
 
+  // 试玩后改为“瞄准—松手”：浮起来的光点先悬在冰面上方等着；你拖动太阳时，能看到每颗光会沿哪条直线飞、会先点亮哪一枝；
+  // 松开手指，悬着的光一起朝太阳直线飞出去。（原来光点一边上浮一边追太阳，路径看不懂，手机上也很难操作）
+  const HOVER = ICE - 36, SPEED = 70, HIT = 11;
+  let dragging = false;
   function aim(x, y) { angT = clamp(Math.atan2(Math.min(y, ICE - 30) - DC.y, x - DC.x), -Math.PI + .08, -.08); }
-  function down(x, y) { aim(x, y); }
+  function down(x, y) { aim(x, y); dragging = true; }
   function move(x, y, d) { if (d) aim(x, y); }
+  function up() {
+    dragging = false;
+    const ready = floats.filter(f => f.st === 'hover');
+    if (!ready.length) return;
+    const [px, py] = aimPos();
+    ready.forEach(f => { const dx = px - f.x, dy = py - f.y, d = Math.hypot(dx, dy) || 1; f.vx = dx / d * SPEED; f.vy = dy / d * SPEED; f.st = 'fly'; });
+    log.attempt('松手，放飞 ' + ready.length + ' 颗光');
+    audio.silk && audio.silk();
+  }
+  // 从 (x,y) 朝太阳直线飞，会先碰到哪一枝（还暗着的）；返回 [终点x, 终点y, 碰到的枝或 null]
+  function trace(x, y) {
+    const [px, py] = aimPos(), dx = px - x, dy = py - y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+    for (let s = 0; s < 700; s += 3) {
+      const qx = x + ux * s, qy = y + uy * s;
+      for (const n of nodes) if (!n.lit && Math.hypot(n.x - qx, n.y - qy) < HIT) return [n.x, n.y, n];
+      if (Math.hypot(qx - DC.x, qy - DC.y) > DR - 6 || qx < 2 || qx > W - 2) return [qx, qy, null];
+    }
+    return [x, y, null];
+  }
 
   function update(dt, t) {
     intro = Math.max(0, intro - dt);
@@ -63,26 +88,23 @@ export function level5({ audio, log, done }) {
     // 冰洞里的光点浮起来
     embers = embers.filter(e => {
       const k = clamp(Math.floor(e.x / 4), 0, 97);
-      if (open[k]) { floats.push({ x: e.x, y: ICE - 2, vx: 0, vy: -12, life: 0, kind: e.kind }); log.attempt('放出一颗光'); audio.pluck(Math.floor(e.x / 60) % 7, .25); return false; }
+      if (open[k]) { floats.push({ x: e.x, y: ICE - 2, vx: 0, vy: 0, life: 0, kind: e.kind, st: 'rise' }); once('first-float', '第一颗光浮起来'); audio.pluck(Math.floor(e.x / 60) % 7, .25); return false; }
       return true;
     });
-    // 浮着的光点：向上浮，朝太阳飘
-    const [px, py] = sunPos();
+    // 光点：先浮到冰面上方悬着；松手后朝太阳直线飞
     floats = floats.filter(f => {
       f.life += dt;
-      const dx = px - f.x, dy = py - f.y, d = Math.hypot(dx, dy) || 1;
-      f.vx += (dx / d * 70 + Math.sin(f.life * 3 + f.x) * 10) * dt;
-      f.vy += (dy / d * 70 - 6) * dt;
-      f.vx *= Math.exp(-.9 * dt); f.vy *= Math.exp(-.9 * dt);
+      if (f.st === 'rise') { f.y = Math.max(HOVER, f.y - 34 * dt); if (f.y <= HOVER) f.st = 'hover'; return true; }
+      if (f.st === 'hover') return true;
       f.x += f.vx * dt; f.y += f.vy * dt;
-      for (const n of nodes) if (!n.lit && Math.hypot(n.x - f.x, n.y - f.y) < 10) {
+      for (const n of nodes) if (!n.lit && Math.hypot(n.x - f.x, n.y - f.y) < HIT) {
         n.lit = .01; audio.pluck((n.tier + 2) % 7, .45);
         log.state(n.inner ? '点亮了树冠深处的一枝' : '点亮了一枝');
         return false;
       }
-      // 碰到穹顶或飘太久：落回冰里，变回冰下的光点
-      const out = Math.hypot(f.x - DC.x, f.y - DC.y) > DR - 6 || f.x < 2 || f.x > W - 2 || f.life > 9;
-      if (out) { embers.push({ x: clamp(f.x, 10, W - 10), y: ICE + 16 + Math.random() * 40, kind: f.kind }); return false; }
+      // 碰到穹顶：落回冰里，变回冰下的光点（落在光斑够得着的地方）
+      const out = Math.hypot(f.x - DC.x, f.y - DC.y) > DR - 6 || f.x < 2 || f.x > W - 2;
+      if (out) { embers.push({ x: clamp(f.x, 30, W - 30), y: ICE + 16 + Math.random() * 40, kind: f.kind }); return false; }
       return true;
     });
     nodes.forEach(n => { if (n.lit > 0) n.lit = Math.min(1, n.lit + dt * 2); });
@@ -151,16 +173,28 @@ export function level5({ audio, log, done }) {
     // 顶星
     glow(g, TRUNK, 318, 30 + starLit * 40, 'rgba(255,225,150,A)', .2 + starLit * .8);
     poly(g, [[TRUNK, 304], [TRUNK + 4, 314], [TRUNK + 14, 318], [TRUNK + 4, 322], [TRUNK, 332], [TRUNK - 4, 322], [TRUNK - 14, 318], [TRUNK - 4, 314]], starLit > 0 ? '#ffe9b0' : '#3a4a40');
-    // 浮着的光点
-    floats.forEach(f => { glow(g, f.x, f.y, 9, 'rgba(255,215,140,A)', .7); circle(g, f.x, f.y, 1.8, '#fff0c8'); });
+    // 悬着的光点：虚线 = 松手后它会飞的路线；小圈 = 它会点亮的那一枝
+    const hov = floats.filter(f => f.st === 'hover');
+    if (hov.length) {
+      const a = dragging ? .75 : .3 + .15 * Math.sin(t * 2.5);
+      g.save(); g.setLineDash([3, 5]); g.lineWidth = 1.2;
+      hov.forEach(f => {
+        const [qx, qy, n] = trace(f.x, f.y);
+        g.strokeStyle = `rgba(255,225,160,${a})`; g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(qx, qy); g.stroke();
+        if (n) { g.setLineDash([]); g.strokeStyle = `rgba(255,235,180,${a + .2})`; g.beginPath(); g.arc(n.x, n.y, 7 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2); g.stroke(); g.setLineDash([3, 5]); }
+      });
+      g.restore();
+    }
+    floats.forEach(f => { const b = f.st === 'hover' ? Math.sin(t * 3 + f.x) * 1.5 : 0; glow(g, f.x, f.y + b, 9, 'rgba(255,215,140,A)', .7); circle(g, f.x, f.y + b, 1.8, '#fff0c8'); });
     // 小鹿在树下
     drawDeer(g, 120, ICE, .7, '#5a3d2a', 1, 0);
     if (intro > 0) { g.fillStyle = `rgba(6,8,12,${intro / 1.6})`; g.fillRect(0, 0, W, H); }
   }
 
-  const dbg = { aim(a) { angT = a; }, get nodes() { return nodes; }, get phase() { return phase; }, get embers() { return embers.length; }, get floats() { return floats.length; } };
+  const dbg = { aim(a) { angT = a; }, get nodes() { return nodes; }, get phase() { return phase; }, get embers() { return embers.length; }, get floats() { return floats.length; }, get hovering() { return floats.filter(f => f.st === 'hover').length; },
+    preview(a) { const k = angT; angT = a; const r = floats.filter(f => f.st === 'hover').map(f => { const h = trace(f.x, f.y)[2]; return [Math.round(f.x), h ? [Math.round(h.x), Math.round(h.y), h.inner] : null]; }); angT = k; return r; } };
   function tips() {
-    return ['在上方拖动可以移动太阳。光斑停在冰面上会融冰，放出冻住的光点。', '光点会朝太阳飘，碰到还暗着的枝就点亮它。树冠深处靠近树干的枝要特别处理。', '先在一侧融冰放出光点，再把太阳压到另一侧的低处，光点会贴着地面横飘进树冠底下。'];
+    return ['拖动手指移动太阳。光斑停在冰面上会融冰，冻住的光点会浮起来、悬着等你。', '按住拖动时，虚线是每颗光的路线，小圈是它会点亮的枝。瞄好了就松手，光会朝太阳飞过去。', '目标是树干旁边最低的四处。光会先撞上路线上还暗着的枝；先把外面的点亮，光就能穿过去。把太阳压到另一侧很低的地方，光会贴着冰面横着飞进树底下。'];
   }
-  return { dbg, update, draw, down, move, hint, tips, get operable() { return cut <= 0 && intro <= .4; } };
+  return { dbg, update, draw, down, move, up, hint, tips, get operable() { return cut <= 0 && intro <= .4; } };
 }
