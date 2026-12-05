@@ -44,7 +44,7 @@ export function createAudio() {
   }
 
   return {
-    get state() { return ctx ? ctx.state + (navigator.audioSession ? '/session' : keepAlive ? '/keepalive' : '') : '未启动'; },
+    get state() { return ctx ? ctx.state + (navigator.audioSession ? '/session' : '') + (keepAlive ? (keepAlive.paused ? '/keepalive停' : '/keepalive') : '') : '未启动'; },
     /**
      * 必须在用户手势里调用。注意 iOS 只认手指"抬起"（pointerup / touchend）为有效手势，
      * 按下（pointerdown）时创建的 AudioContext 会一直挂起，所以按下和抬起都要调用。
@@ -59,8 +59,10 @@ export function createAudio() {
       if (!AC) return;
       // iOS 静音键：Web Audio 默认归为"环境音"，静音键一开就没声音。
       // 新系统可直接声明为"播放"类；旧系统用一段循环的无声音频把会话切到播放类。
+      // 两种办法在 iOS 上同时用：微信等内置浏览器里 audioSession 可能存在却不生效。
       if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
-      else if (/iP(hone|ad|od)/.test(navigator.userAgent)) {
+      const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (iOS) {
         keepAlive = new Audio(silentWav());
         keepAlive.loop = true;
         keepAlive.setAttribute('playsinline', '');
