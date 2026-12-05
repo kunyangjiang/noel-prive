@@ -60,7 +60,10 @@ export function startGreybox() {
     if (line) lines.push(line);
     return lines;
   }
+  let endT = -1;                         // ≥0：全部玩完，计时；END_AFTER 秒后淡入结束画面
+  const END_AFTER = 12, REPLAY = [W / 2, 520];
   function start(i, retry = false) {
+    endT = -1;
     idx = i; hintN = 0; tipHold = 0; tipKey = '';
     const [name, make] = LEVELS[i];
     if (retry) log.retry(); else log.begin(i + 1, name);
@@ -69,7 +72,7 @@ export function startGreybox() {
   }
   function next() {
     log.finish(); log.save();
-    if (idx + 1 >= LEVELS.length) { if (PLAYTEST) setTimeout(() => showSummary(log), 1500); return; }
+    if (idx + 1 >= LEVELS.length) { endT = 0; return; }       // 最后一关：先让人在霜上画一会儿，再出结束画面
     pending = idx + 1; fadeDir = 1;
   }
   start(idx);
@@ -79,6 +82,11 @@ export function startGreybox() {
   cv.addEventListener('pointerdown', e => {
     audio.unlock();
     const [x, y] = toD(e);
+    if (endT > END_AFTER + .6) {
+      if (Math.abs(x - REPLAY[0]) < 90 && Math.abs(y - REPLAY[1]) < 24) { start(0); fade = 1; fadeDir = -1; return; }
+      if (PLAYTEST && Math.abs(x - REPLAY[0]) < 90 && Math.abs(y - REPLAY[1] - 60) < 24) { showSummary(log); return; }
+      return;
+    }
     if (Math.hypot(x - RESET[0], y - RESET[1]) < 22) { start(idx, true); return; }
     if (Math.hypot(x - BULB[0], y - BULB[1]) < 22) { tapBulb(); return; }
     // 灰盒方便测试：点顶部的关卡小点，直接跳到那一关
@@ -106,7 +114,8 @@ export function startGreybox() {
     log.tick(dt, { down, operable });
     lv.update(dt, t);
     // 非文字线索：长时间没有任何进展时，世界自己“动一下”
-    if (operable && hintN < HINT_AT.length && log.sinceState > HINT_AT[hintN]) {
+    if (endT >= 0) { endT += dt; hintN = 0; }
+    if (operable && endT < 0 && hintN < HINT_AT.length && log.sinceState > HINT_AT[hintN]) {
       hintN++; log.hint(hintN); if (lv.hint) lv.hint(hintN);
     }
     if (log.sinceState < 1) hintN = 0;
@@ -147,6 +156,18 @@ export function startGreybox() {
       g.globalAlpha = 1; g.textBaseline = 'alphabetic';
     }
     if (fade > 0) { g.fillStyle = `rgba(6,8,12,${fade})`; g.fillRect(0, 0, W, H); }
+    // 结束画面（灰盒用的占位：正式版的结尾另行设计）
+    if (endT > END_AFTER) {
+      const a = Math.min(1, (endT - END_AFTER) / 1.5);
+      g.fillStyle = `rgba(6,8,12,${a * .82})`; g.fillRect(0, 0, W, H);
+      g.globalAlpha = a; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#ece6da'; g.font = '20px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'; g.fillText('灰盒到这里结束', W / 2, 400);
+      g.fillStyle = '#9aa3b0'; g.font = '13px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'; g.fillText('正式版的结尾还没有做', W / 2, 432);
+      const btn = (y, label) => { g.strokeStyle = 'rgba(255,217,138,.6)'; g.lineWidth = 1; g.beginPath(); g.roundRect ? g.roundRect(REPLAY[0] - 80, y - 20, 160, 40, 20) : g.rect(REPLAY[0] - 80, y - 20, 160, 40); g.stroke(); g.fillStyle = '#ece6da'; g.font = '15px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'; g.fillText(label, REPLAY[0], y + 1); };
+      btn(REPLAY[1], '从第一关再玩');
+      if (PLAYTEST) btn(REPLAY[1] + 60, '查看试玩记录');
+      g.globalAlpha = 1; g.textBaseline = 'alphabetic';
+    }
   }
   requestAnimationFrame(frame);
 }
