@@ -6,7 +6,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { createConstellations } from './constellations.js';
 
 const H = 10;                      // 树高
 const TURNS = 5.5;                 // 光带圈数
@@ -249,7 +248,7 @@ function mountains(seed) {
 }
 
 /* ---------- 场景 ---------- */
-export function createIce(host, audio, { onDone, intro = false, sky: lookUp = false } = {}) {
+export function createIce(host, audio, { onDone, intro = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const dpr = Math.min(devicePixelRatio || 1, 2);
   renderer.setPixelRatio(dpr);
@@ -352,9 +351,6 @@ export function createIce(host, audio, { onDone, intro = false, sky: lookUp = fa
   addEventListener('resize', resize);
 
   /* ---------- 交互：绕树画圈 ---------- */
-  // 阶段：sky（仰望星空、连星座）→ descend（镜头低头看向湖上的树）→ tree（画光带）
-  let phase = lookUp ? 'sky' : 'tree', descendT = 0, pressed = false;
-  const cons = lookUp ? createConstellations(host, audio, { onComplete: () => { phase = 'descend'; descendT = U.uTime.value; } }) : null;
   let rib = 0, ribShown = 0, done = false, doneT = 0, lastAng = null, idle = 0, noteCursor = 0;
   const v3 = new THREE.Vector3();
   function headScreen() {
@@ -363,10 +359,9 @@ export function createIce(host, audio, { onDone, intro = false, sky: lookUp = fa
     return [(v3.x * .5 + .5) * innerWidth, (-v3.y * .5 + .5) * innerHeight];
   }
   let last = null;
-  function onDown(e) { audio.unlock(); pressed = true; last = [e.clientX, e.clientY]; lastAng = null; idle = 0; if (phase === 'sky') cons.pointer(e.clientX, e.clientY, true); }
+  function onDown(e) { audio.unlock(); pressed = true; last = [e.clientX, e.clientY]; lastAng = null; idle = 0; }
   function onMove(e) {
-    if (phase === 'sky') { if (pressed) cons.pointer(e.clientX, e.clientY, true); return; }
-    if (!last || done || phase !== 'tree') return;
+    if (!last || done) return;
     const [cx, cy] = headScreen();
     const ang = Math.atan2(e.clientY - cy, e.clientX - cx);
     let gain = 0;
@@ -381,7 +376,7 @@ export function createIce(host, audio, { onDone, intro = false, sky: lookUp = fa
     // 每升一小段拨一个音，音高沿和弦往上走
     while (noteCursor < Math.floor(rib * 28)) { audio.pluck(noteCursor % 7, .42 + .2 * (noteCursor / 28), 0); noteCursor++; }
   }
-  function onUp(e) { last = null; pressed = false; audio.unlock(); if (cons) cons.pointer(e.clientX, e.clientY, false); }
+  function onUp() { last = null; audio.unlock(); }
   const el = renderer.domElement;
   el.addEventListener('pointerdown', onDown);
   el.addEventListener('pointermove', onMove);
@@ -410,19 +405,14 @@ export function createIce(host, audio, { onDone, intro = false, sky: lookUp = fa
       U.uAurora.value = .15 + ribShown * .5;
     }
     // 镜头：缓慢绕树，完成后慢慢升高、退远
-    orbit += dt * (phase === 'sky' ? .012 : .05 + (done ? .03 : 0));
-    if (cons && cons.active) cons.frame(dt, t);
-    let tilt = 0;
-    if (phase === 'sky') tilt = 1;
-    else if (phase === 'descend') { const u = Math.min(1, (t - descendT) / 5.5); tilt = 1 - u * u * (3 - 2 * u); if (u >= 1) { phase = 'tree'; idle = 0; } }
+    orbit += dt * (.05 + (done ? .03 : 0));
     const lift = done ? Math.min(1, (t - doneT) / 8) : 0;
     // 开场：从远处推近（门刚打开时）
-    const ip = intro && !lookUp ? Math.min(1, (t - born) / 6) : 1, ie = 1 - Math.pow(1 - ip, 3);
+    const ip = intro ? Math.min(1, (t - born) / 6) : 1, ie = 1 - Math.pow(1 - ip, 3);
     const dist = camera.userData.dist + lift * 4 + (1 - ie) * 16;
     camera.position.set(Math.sin(orbit) * dist, 2.4 + lift * 3.5, Math.cos(orbit) * dist);
-    // 仰望：视线从看树抬高约 58°
     const ty = 4.6 + lift * .8, fx = -camera.position.x, fz = -camera.position.z, fl = Math.hypot(fx, fz);
-    const pitch = Math.atan2(ty - camera.position.y, fl) + tilt * 1.01;
+    const pitch = Math.atan2(ty - camera.position.y, fl);
     camera.lookAt(camera.position.x + fx / fl * Math.cos(pitch) * 30, camera.position.y + Math.sin(pitch) * 30, camera.position.z + fz / fl * Math.cos(pitch) * 30);
     U.uCam.value.copy(camera.position);
     composer.render();
@@ -435,11 +425,9 @@ export function createIce(host, audio, { onDone, intro = false, sky: lookUp = fa
     get fps() { return fps.val; },
     get progress() { return rib; },
     /** 调试：直接推进光带 */
-    advance(x) { if (phase === 'tree') rib = Math.min(1, rib + x); },
-    get phase() { return phase; },
-    skipSky() { if (cons) cons.autoplay(); },
+    advance(x) { rib = Math.min(1, rib + x); },
     dispose() {
-      cancelAnimationFrame(raf); removeEventListener('resize', resize); if (cons) cons.dispose();
+      cancelAnimationFrame(raf); removeEventListener('resize', resize);
       renderer.dispose(); el.remove();
     },
   };

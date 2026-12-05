@@ -251,13 +251,12 @@ async function openDoors() {
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
   try { const img = new Image(); img.src = url; await img.decode(); sctx.drawImage(img, 0, 0); } catch (e) {}
   URL.revokeObjectURL(url);
-  // 门后是冰湖上的夜空：先连星座，再低头看向湖上的树
+  // 门后是冰湖上的树：镜头从远处推近
   const { createIce } = await (icePromise || import('./scenes/ice.js'));
-  const ice = createIce(document.body, audio, { sky: true, onDone: from => import('./art/greeting.js').then(m => m.showGreeting(document.body, { from })) });
+  const ice = createIce(document.body, audio, { intro: true, onDone: from => import('./art/greeting.js').then(m => m.showGreeting(document.body, { from })) });
   ice.canvas.style.zIndex = '0';
   if (q.has('autoiii')) {
-    setTimeout(() => ice.skipSky(), 3000);
-    const id = setInterval(() => { if (ice.phase === 'tree') { ice.advance(.008); if (ice.progress >= 1) clearInterval(id); } }, 50);
+    const id = setInterval(() => { ice.advance(.008); if (ice.progress >= 1) clearInterval(id); }, 50);
   }
   stage.style.zIndex = '2'; stage.style.pointerEvents = 'none';
   finale.open(snap, { figure: false });

@@ -8,7 +8,7 @@ if (q.get('scene') === 'greet') {
   Promise.all([import('./scenes/ice.js'), import('./audio.js')]).then(([{ createIce }, { createAudio }]) => {
     document.getElementById('stage').style.display = 'none';
     const audio = createAudio();
-    const ice = createIce(document.body, audio, { sky: q.has('sky'), onDone: from => import('./art/greeting.js').then(m => m.showGreeting(document.body, { from })) });
+    const ice = createIce(document.body, audio, { intro: q.has('intro'), onDone: from => import('./art/greeting.js').then(m => m.showGreeting(document.body, { from })) });
     if (q.has('debug')) {
       const dbg = document.getElementById('dbg'); dbg.hidden = false;
       setInterval(() => { dbg.textContent = `${ice.fps.toFixed(0)} fps · 光带 ${(ice.progress * 100).toFixed(0)}%`; }, 500);
