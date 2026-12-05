@@ -68,8 +68,11 @@ export function startSlice() {
     const seg = SEGS[i];
     log.begin(i + 1, seg.name);
     const fx = { freezeDone: () => sfx.freezeDone(), hop: () => sfx.hop(), refill: () => { sfx.refill(); interior.stirFlakes(2.2); }, wet: w => w && sfx.wetHiss(), splash: () => sfx.splash(), treeFall: () => sfx.treeFall(), bump: () => sfx.bump() };
+    // 第 3 关是木雕彩漆的世界；摇一摇落雪之后，第 4 关换成羊毛毡与针织
+    const style = seg.kind === 4 ? 'felt' : 'wood';
+    interior.setStyle(style);
     if (seg.kind === 3) { lg = createLogic3({ log, fx }); dio = buildDio3(); }
-    else { lg = createLogic4({ log, fx }); lg.setStage(seg.stage); dio = buildDio4(lg.S); }
+    else { lg = createLogic4({ log, fx }); lg.setStage(seg.stage); dio = buildDio4(lg.S, { style }); }
     lg.L.x = lg.L.tx = lampPos.x; lg.L.y = lg.L.ty = lampPos.y;
     interior.inner.add(dio.group);
     hintN = 0; tipState.key = ''; segDots();
@@ -237,7 +240,7 @@ export function startSlice() {
     // 段落推进
     if (mode === 'play') {
       if ((lg.S.done && !lg.W) || (lg.W && lg.W.stageDone)) { if (segI < SEGS.length - 1) beginTransition(segI + 1); else beginOutro(); }
-      if (log.sinceState > HINT_AT[hintN] && hintN < HINT_AT.length) { hintN++; log.hint(hintN); dio.hint(hintN, lg.deer.why || lg, lg); }
+      if (log.sinceState > HINT_AT[hintN] && hintN < HINT_AT.length) { hintN++; log.hint(hintN); dio.hint(hintN, lg.W ? lg : lg.deer.why); }
       if (log.sinceState < 1) hintN = 0;
       blockedT = lg.deer.why ? blockedT + dt : 0;
     }

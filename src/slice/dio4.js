@@ -2,7 +2,7 @@
 // 粉雪只在雪径那一条带上（像一道雪垄）；地面的裂缝、高台横穿整片雪地。
 import * as THREE from 'three';
 import { X, Y, dx } from './geom.js';
-import { snowMaterial, lacquer } from './mat.js';
+import { snowMaterial, lacquer, feltMaterial, toFelt } from './mat.js';
 import { FLOOR_Y } from './world.js';
 import { G0, N, colX } from './logic4.js';
 import { createDeer } from './deer.js';
@@ -14,8 +14,9 @@ function vnoise(x, z) { const xi = Math.floor(x), zi = Math.floor(z), xf = x - x
 const NZ = 18, ZW = .3;               // 粉雪带：z ∈ [-ZW, ZW]
 const prof = z => sm(ZW, ZW * .5, Math.abs(z));
 
-export function buildDio4(S) {
+export function buildDio4(S, { style = 'wood' } = {}) {
   const group = new THREE.Group();
+  const F = style === 'felt', M = m => F ? toFelt(m) : m; // 羊毛毡：同一套形体，换成毛毡和针织
   const gndAt = x => { const px = dx(x); if (px < colX(0)) return S.gnd[0]; if (px > colX(N - 1)) return S.gnd[N - 1]; const f = (px - colX(0)) / 4, k = Math.floor(f), u = f - k; return S.gnd[k] * (1 - u) + S.gnd[Math.min(N - 1, k + 1)] * u; };
   const groundH = (x, z) => {
     // 裂缝、高台只在雪径附近；往球的前后沿收回到平地，免得从玻璃边露出断面
@@ -34,14 +35,14 @@ export function buildDio4(S) {
     idx.push(a, c, b, b, c, d);
   }
   const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3)); gg.setIndex(idx); gg.computeVertexNormals();
-  const groundM = snowMaterial(); groundM.color.set(0xd9dee6);
+  const groundM = F ? feltMaterial({ color: 0xd3d9e2, knit: .55 }) : snowMaterial(); if (!F) groundM.color.set(0xd9dee6);
   const ground = new THREE.Mesh(gg, groundM); ground.receiveShadow = true; ground.castShadow = true; group.add(ground);
 
   // 粉雪：N 列 × NZ 行的高度场，每列有自己的“湿度”
   const sv = new Float32Array(N * NZ * 3), wetA = new Float32Array(N * NZ), sidx = [];
   for (let k = 0; k < N - 1; k++) for (let j = 0; j < NZ - 1; j++) { const a = k * NZ + j, b = (k + 1) * NZ + j, c = a + 1, d = b + 1; sidx.push(a, c, b, b, c, d); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sv, 3)); sg.setAttribute('aWet', new THREE.BufferAttribute(wetA, 1)); sg.setIndex(sidx);
-  const snowM = snowMaterial({ wetAttr: true });
+  const snowM = F ? feltMaterial({ color: 0xf4f0e8, fluff: 1, wetAttr: true }) : snowMaterial({ wetAttr: true });
   const snow = new THREE.Mesh(sg, snowM); snow.castShadow = true; snow.receiveShadow = true; group.add(snow);
   const lumpy = [...Array(N * NZ)].map((_, i) => hash(i * .37, i * .11));
   function updateSnow(t) {
@@ -61,13 +62,13 @@ export function buildDio4(S) {
   S.rocks.forEach(r => {
     const geo = new THREE.ExtrudeGeometry(new THREE.Shape(r.map(([x, y]) => new THREE.Vector2(X(x), Y(y)))), { depth: .4, bevelEnabled: true, bevelSize: .008, bevelThickness: .01, bevelSegments: 1 });
     geo.translate(0, 0, -.32); // 和第 3 关一样：石头在鹿的小路后面
-    const m = new THREE.Mesh(geo, lacquer(0x77726c, .92)); m.castShadow = true; m.receiveShadow = true; group.add(m);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(X(r[1][0]) - X(r[0][0]) + .02, .016, .4), snowMaterial()); cap.position.set((X(r[0][0]) + X(r[1][0])) / 2, Y(r[0][1]) + .009, -.12); cap.castShadow = true; group.add(cap);
+    const m = new THREE.Mesh(geo, M(lacquer(F ? 0x8b8580 : 0x77726c, .92))); m.castShadow = true; m.receiveShadow = true; group.add(m);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(X(r[1][0]) - X(r[0][0]) + .02, .016, .4), M(snowMaterial())); cap.position.set((X(r[0][0]) + X(r[1][0])) / 2, Y(r[0][1]) + .009, -.12); cap.castShadow = true; group.add(cap);
   });
   // 冰湖（4-3）
   let pondM = null, pondIce = null;
   if (S.pond) {
-    pondM = new THREE.MeshStandardMaterial({ color: 0x3a6c98, roughness: .1, transparent: true, opacity: .92 });
+    pondM = F ? feltMaterial({ color: 0x3a6c98, sheen: .6 }) : new THREE.MeshStandardMaterial({ color: 0x3a6c98, roughness: .1, transparent: true, opacity: .92 });
     const p = new THREE.Mesh(new THREE.CircleGeometry(1, 40), pondM); p.rotation.x = -Math.PI / 2;
     p.scale.set((X(S.pond.x1) - X(S.pond.x0)) / 2 + .02, .4, 1); p.position.set(X((S.pond.x0 + S.pond.x1) / 2), FLOOR_Y - .012, 0); p.receiveShadow = true; group.add(p);
     const c = document.createElement('canvas'); c.width = c.height = 256; const g2 = c.getContext('2d'); g2.strokeStyle = 'rgba(255,255,255,.75)'; g2.lineWidth = 1.2; for (let i = 0; i < 40; i++) { let x = Math.random() * 256, y = Math.random() * 256; g2.beginPath(); g2.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (Math.random() - .5) * 60; y += (Math.random() - .5) * 60; g2.lineTo(x, y); } g2.stroke(); }
@@ -78,31 +79,36 @@ export function buildDio4(S) {
   let tree = null;
   if (S.tree) {
     tree = new THREE.Group(); tree.position.set(X(S.tree.x), Y(G0), 0); group.add(tree);
-    const bark = lacquer(0x5e4630, .8);
+    const bark = M(lacquer(0x5e4630, .8));
     const seg = (len, r0, r1, rot, at, parent = tree) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 6), bark); c.castShadow = true; const g = new THREE.Group(); g.position.copy(at); g.rotation.z = rot; c.position.y = len / 2; g.add(c); parent.add(g); return g; };
     const trunk = seg(.36, .022, .012, 0, new THREE.Vector3(0, 0, 0));
     seg(.12, .01, .004, .7, new THREE.Vector3(0, .18, 0), trunk); seg(.1, .009, .004, -.8, new THREE.Vector3(0, .24, 0), trunk); seg(.08, .007, .003, .5, new THREE.Vector3(0, .3, 0), trunk);
-    const snowCap = new THREE.Mesh(new THREE.SphereGeometry(.03, 8, 6), snowMaterial()); snowCap.scale.set(1, .5, 1); snowCap.position.y = .36; trunk.add(snowCap);
+    const snowCap = new THREE.Mesh(new THREE.SphereGeometry(.03, 8, 6), M(snowMaterial())); snowCap.scale.set(1, .5, 1); snowCap.position.y = .36; trunk.add(snowCap);
   }
   // 雪球
   let ball = null;
-  if (S.ball) { ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), snowMaterial()); ball.castShadow = true; ball.receiveShadow = true; group.add(ball); }
+  // 羊毛的世界里，雪球是一团越滚越大的毛线
+  if (S.ball) { ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, F ? 4 : 2), F ? feltMaterial({ color: 0xf4efe6, yarn: 1, sheen: .8 }) : snowMaterial()); ball.castShadow = true; ball.receiveShadow = true; group.add(ball); }
   // 雪粉：流动时扬起
   const PN = 160, ppos = new Float32Array(PN * 3), pvel = new Float32Array(PN * 3), plife = new Float32Array(PN);
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
-  const puffs = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xf4f6fa, size: .01, transparent: true, opacity: .8, depthWrite: false }));
+  const puffs = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xf4f6fa, size: F ? .015 : .01, transparent: true, opacity: .8, depthWrite: false }));
   puffs.frustumCulled = false; group.add(puffs);
   let pi = 0;
   const puff = (x, y, z, vx = 0, vy = .2) => { const i = pi++ % PN; ppos[i * 3] = x; ppos[i * 3 + 1] = y; ppos[i * 3 + 2] = z; pvel[i * 3] = vx + (Math.random() - .5) * .15; pvel[i * 3 + 1] = vy * Math.random(); pvel[i * 3 + 2] = (Math.random() - .5) * .15; plife[i] = 1; };
 
   const deer = createDeer(); deer.root.scale.setScalar(.13); group.add(deer.root);
+  if (F) deer.root.traverse(o => { if (o.isMesh) o.material = toFelt(o.material); });
+  // 定格的节奏：动的东西每秒 12 帧（一拍二）地走，镜头和光仍然顺滑
+  let acc = 0;
   const hintGlow = new THREE.Mesh(new THREE.SphereGeometry(.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
   group.add(hintGlow);
   let hintA = 0, hintX = 0, deerLook = 0;
   const prevSnow = Float32Array.from(S.snow);
 
   function update(lg, dt, t, sunAmt) {
-    updateSnow(t);
+    acc += dt; const tick = acc >= 1 / 12, dtA = acc; if (tick) acc = 0;
+    if (tick) updateSnow(t);
     [groundM, snowM].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
     // 流动的地方扬起雪粉
     for (let k = 0; k < N; k++) {
@@ -115,17 +121,16 @@ export function buildDio4(S) {
       pvel[i * 3 + 1] -= dt * .5; ppos[i * 3] += pvel[i * 3] * dt; ppos[i * 3 + 1] += pvel[i * 3 + 1] * dt; ppos[i * 3 + 2] += pvel[i * 3 + 2] * dt; plife[i] -= dt * 1.4;
     }
     pg.attributes.position.needsUpdate = true;
-    if (pondM) { const ice = S.pond.ice; pondM.color.set(0x3a6c98).lerp(new THREE.Color(0xbfe0ef), ice); pondM.roughness = .1 + ice * .18; pondIce.material.opacity = ice * .55; }
+    if (pondM) { const ice = S.pond.ice; pondM.color.set(0x3a6c98).lerp(new THREE.Color(0xbfe0ef), ice); if (F) { pondM.roughness = 1 - ice * .5; pondM.clearcoat = .02 + ice * .98; pondM.clearcoatRoughness = .12; } else pondM.roughness = .1 + ice * .18; pondIce.material.opacity = ice * .55; }
     if (tree) tree.rotation.z = -S.tree.fall * Math.PI / 2 * (1 - .04);
-    if (ball) {
+    if (ball && tick) {
       const B = S.ball, r = B.r / 165;
       ball.visible = B.sink <= 0 || B.sink > 1.1;
       const sinkY = B.sink > 0 ? -(1.6 - B.sink) * .05 : 0;
       ball.scale.setScalar(r); ball.position.set(X(B.x), Y(lg.surf(B.x)) + r + sinkY, 0); ball.rotation.z = -B.roll;
     }
     const d = lg.deer;
-    deer.root.position.set(X(d.x), Y(lg.walkY(d.x)), .16);
-    deer.update(dt, { moving: d.moving, walk: d.walk, face: d.face, why: d.why, lookAtCam: deerLook > 0 ? 1 : 0 }, t);
+    if (tick) { deer.root.position.set(X(d.x), Y(lg.walkY(d.x)), .16); deer.update(dtA, { moving: d.moving, walk: d.walk, face: d.face, why: d.why, lookAtCam: deerLook > 0 ? 1 : 0 }, t); }
     deerLook = Math.max(0, deerLook - dt);
     hintA = Math.max(0, hintA - dt * .4);
     hintGlow.position.set(X(hintX), Y(lg.surf(hintX)) + .04, .05); hintGlow.material.opacity = hintA * .35 * (.6 + .4 * Math.sin(t * 5)); hintGlow.scale.setScalar(1 + (1 - hintA) * 1.5);

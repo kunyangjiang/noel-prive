@@ -34,6 +34,7 @@ export const brass = () => new THREE.MeshStandardMaterial({ color: 0xc89a52, rou
 export function snowMaterial({ wetAttr = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: .92, metalness: 0 });
   m.userData.uniforms = { uSun: { value: 0 }, uTime: { value: 0 } };
+  m.userData.wetAttr = wetAttr;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
@@ -52,6 +53,82 @@ export function snowMaterial({ wetAttr = false } = {}) {
         totalEmissiveRadiance += vec3(1.0, .97, .9) * sp * uSun * (1.0 - vWet) * 1.6;`);
   };
   return m;
+}
+
+/* ---------------- 羊毛毡与针织（第 4 关） ----------------
+ * 一种材质三种用法：
+ *  fluff  蓬松的羊毛（雪）：大团的起伏 + 细纤维
+ *  knit   针织面（地面）：一行行 V 字针脚
+ *  yarn   毛线球：几组不同方向缠绕的线
+ * 湿度 aWet 在这里是“结毡程度”：纤维变平、变密、变暗，带一点光泽——结了毡就不会再散开流动。
+ * 细节全部用屏幕导数做凹凸，不需要 UV；离远了自动淡掉，避免闪烁。
+ */
+const FELT_COMMON = `
+  float fh(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
+  float fn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+    return mix(mix(mix(fh(i),fh(i+vec3(1,0,0)),f.x), mix(fh(i+vec3(0,1,0)),fh(i+vec3(1,1,0)),f.x), f.y),
+               mix(mix(fh(i+vec3(0,0,1)),fh(i+vec3(1,0,1)),f.x), mix(fh(i+vec3(0,1,1)),fh(i+vec3(1,1,1)),f.x), f.y), f.z); }
+  // 针脚：每格两片斜着的叶形，拼成 V
+  float knitH(vec2 q){ float a = fract(q.x) * 2.0 - 1.0; float b = fract(q.y + abs(a) * .55);
+    return sin(3.14159 * b) * smoothstep(.0, .28, abs(a)) * (1.0 - a * a * .35); }
+`;
+export function feltMaterial({ color = 0xf1ece2, wetAttr = false, fluff = 0, knit = 0, yarn = 0, bump = 1, sheen = 1 } = {}) {
+  const c = new THREE.Color(color);
+  const m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 1, metalness: 0, sheen, sheenRoughness: .62, sheenColor: c.clone().lerp(new THREE.Color(1, 1, 1), .45) });
+  m.userData.uniforms = { uSun: { value: 0 }, uTime: { value: 0 } };
+  m.userData.felt = true;
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${wetAttr ? 'attribute float aWet;' : ''}\nvarying float vWet; varying vec3 vWP; varying vec3 vOP; varying vec3 vWN;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWet = ${wetAttr ? 'aWet' : '0.0'}; vWP = (modelMatrix * vec4(position,1.0)).xyz; vOP = position; vWN = normalize(mat3(modelMatrix) * objectNormal);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vWet; varying vec3 vWP; varying vec3 vOP; varying vec3 vWN;\n${FELT_COMMON}
+        float feltH(out float tint){
+          float w = clamp(vWet, 0.0, 1.0);
+          float px = length(fwidth(vWP));
+          float fibAmp = smoothstep(.006, .0012, px) * (1.0 - .75 * w);
+          vec3 p = vWP;
+          float fib = fn(p * vec3(150.0, 60.0, 150.0)) * .55 + fn(p * 95.0 + 7.0) * .45;
+          float h = (fib - .5) * .0012 * fibAmp;
+          tint = .9 + .16 * fib * fibAmp;
+          ${fluff ? `float lump = fn(p * 26.0) * .6 + fn(p * 61.0) * .4; float lump = fn(p * 18.0) * .55 + fn(p * 47.0) * .45; h += (lump - .5) * ${(0.014 * fluff).toFixed(4)} * (1.0 - .8 * w) * smoothstep(.03, .004, px); tint *= .88 + .2 * lump;` : ''}
+          ${knit ? `vec3 an = abs(vWN); vec2 kq = an.y > .6 ? vWP.xz : (an.x > an.z ? vWP.zy : vWP.xy);
+            float kh = knitH(kq * vec2(${(90 * knit).toFixed(1)}, ${(70 * knit).toFixed(1)})); float kf = smoothstep(.012, .003, px);
+            h += kh * .0016 * kf; tint *= mix(1.0, .78 + .3 * kh, kf);` : ''}
+          ${yarn ? `vec3 q = normalize(vOP); vec3 aq = abs(q); float s = aq.x > aq.y && aq.x > aq.z ? q.y + q.z * .3 : (aq.y > aq.z ? q.z + q.x * .3 : q.x + q.y * .3);
+            float yb = sin(s * 64.0) * .5 + .5; h += yb * .004; tint *= .8 + .25 * yb;` : ''}
+          return h * ${bump.toFixed(2)};
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float fTint; float fH = feltH(fTint);
+        diffuseColor.rgb *= fTint;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.7, .72, .78), clamp(vWet, 0.0, 1.0) * .85);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .5, clamp(vWet, 0.0, 1.0));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1); vec3 grad = sign(det) * (dFdx(fH) * r1 + dFdy(fH) * r2); normal = normalize(abs(det) * normal - grad); }`)
+      // 绒边：毛毡的轮廓总有一圈被光透亮的细毛（结了毡的地方弱一些）
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.2);
+          totalEmissiveRadiance += diffuseColor.rgb * rim * .28 * (1.0 - .6 * clamp(vWet, 0.0, 1.0)); }`);
+  };
+  return m;
+}
+
+/** 把现有材质换成毡（缓存，原件保留）：漆木 → 同色毛毡，雪 → 羊毛，发光的窗不动 */
+const feltCache = new WeakMap();
+export function toFelt(mat) {
+  if (!mat || mat.userData?.felt || !mat.isMeshStandardMaterial) return mat;
+  if (feltCache.has(mat)) return feltCache.get(mat);
+  let f;
+  const lit = mat.emissive && mat.emissive.getHex() !== 0; // 会发光的（窗）保持原样
+  if (lit || mat.transparent) f = mat;
+  else if (mat.userData.uniforms && mat.userData.uniforms.uSun) f = feltMaterial({ color: 0xf2eee6, fluff: 1, wetAttr: !!mat.userData.wetAttr });
+  else if (mat.metalness > .5) f = mat; // 黄铜之类保持原样
+  else f = feltMaterial({ color: mat.map ? 0x7a5236 : mat.color.getHex() });
+  if (f !== mat) { f.side = mat.side; f.flatShading = false; }
+  feltCache.set(mat, f);
+  return f;
 }
 
 /** 玻璃球：不做实时折射（手机太贵），用菲涅耳边缘、假的窗户反光、灯的高光；冷 → 霜花，暖 → 雾和水珠 */
@@ -105,9 +182,10 @@ export function glassMaterial() {
 export function backdropMaterial() {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: { uSun: { value: new THREE.Vector2(0, 1) }, uDay: { value: .6 }, uWarm: { value: 0 }, uUp: { value: 1 }, uTime: { value: 0 } },
+    uniforms: { uSun: { value: new THREE.Vector2(0, 1) }, uDay: { value: .6 }, uWarm: { value: 0 }, uUp: { value: 1 }, uTime: { value: 0 }, uKnit: { value: 0 } },
     vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform vec2 uSun; uniform float uDay, uWarm, uUp, uTime; varying vec3 vP;
+    fragmentShader: `uniform vec2 uSun; uniform float uDay, uWarm, uUp, uTime, uKnit; varying vec3 vP;
+      ${FELT_COMMON}
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       void main(){
@@ -133,6 +211,12 @@ export function backdropMaterial() {
         // 纸张颗粒和轻微的分色
         float paper = n2(vP.xy * 120.0) * .05 + n2(vP.yz * 40.0) * .04;
         col = floor(col * 18.0 + paper * 6.0) / 18.0 * .96 + paper * .3;
+        // 第 4 关：天幕是一块织出来的布（针脚 + 一点毛绒），日月是缝上去的
+        if (uKnit > 0.0) {
+          vec2 kq = vec2(atan(d.x, -d.z) * 46.0, d.y * 40.0);
+          float kh = knitH(kq), fz = fn(vP * 90.0);
+          col *= mix(1.0, (.86 + .2 * kh) * (.95 + .1 * fz), uKnit);
+        }
         gl_FragColor = vec4(col, 1.0);
       }`,
   });

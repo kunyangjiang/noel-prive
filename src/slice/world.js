@@ -1,7 +1,7 @@
 // 房间、窗台、灯笼、雪景球（玻璃 + 摇篮底座 + 彩绘天幕）、球里的落雪，以及跨段保留的布景（后排的林子、小木屋）。
 // 两个场景：room（房间，被灯笼照亮）和 globe（球里，被“日月”照亮）——这样球里的昼夜不会被房间的灯打乱。
 import * as THREE from 'three';
-import { wood, lacquer, brass, snowMaterial, glassMaterial, backdropMaterial } from './mat.js';
+import { wood, lacquer, brass, snowMaterial, glassMaterial, backdropMaterial, feltMaterial, toFelt } from './mat.js';
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 export const FLOOR_Y = -0.3636;                // 球里雪地的高度（设计坐标 y=530）
@@ -197,7 +197,18 @@ export function buildGlobeInterior() {
     fgeo.attributes.position.needsUpdate = true; fgeo.attributes.aA.needsUpdate = true;
     return e;
   }
-  return { scene, inner, backdrop, sun, sky, ambient, props, firs, cabin, flakes, fmat, stirFlakes, updateFlakes };
+  // 换风格（落雪换景时调用）：'wood' 木雕彩漆；'felt' 羊毛毡与针织
+  const underKnit = feltMaterial({ color: 0xc9ced8, knit: .55 });
+  function setStyle(style) {
+    const felt = style === 'felt';
+    [props, rim, under].forEach(root => root.traverse(o => {
+      if (!o.isMesh) return;
+      if (!o.userData.orig) o.userData.orig = o.material;
+      o.material = felt ? (o === under ? underKnit : toFelt(o.userData.orig)) : o.userData.orig;
+    }));
+    backdrop.material.uniforms.uKnit.value = felt ? 1 : 0;
+  }
+  return { scene, inner, backdrop, sun, sky, ambient, props, firs, cabin, flakes, fmat, stirFlakes, updateFlakes, setStyle };
 }
 
 /* ---------------- 木雕冷杉 ---------------- */

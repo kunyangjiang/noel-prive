@@ -145,14 +145,19 @@ export function buildDio3() {
     // 鹿
     const d = lg.deer;
     const hop = d.hop ? Math.sin(Math.min(1, d.hopU) * Math.PI) * .1 : 0;
-    deer.root.position.set(X(d.x), Y(lg.surf(d.x)) + (d.x > POND.x0 && d.x < POND.x1 ? .004 : 0), DEER_Z);
-    deer.update(dt, { moving: d.moving, walk: d.walk, face: d.face, why: d.why, hop: hop / .13, lookAtCam: deerLook > 0 ? 1 : 0 }, t);
+    // 木雕小鹿也按定格的节奏（每秒 12 帧）动
+    stopT += dt;
+    if (stopT >= 1 / 12) {
+      const dtA = stopT; stopT = 0;
+      deer.root.position.set(X(d.x), Y(lg.surf(d.x)) + (d.x > POND.x0 && d.x < POND.x1 ? .004 : 0), DEER_Z);
+      deer.update(dtA, { moving: d.moving, walk: d.walk, face: d.face, why: d.why, hop: hop / .13, lookAtCam: deerLook > 0 ? 1 : 0 }, t);
+    }
     deerLook = Math.max(0, deerLook - dt);
     // 提示光
     hintA = Math.max(0, hintA - dt * .4);
     if (hintAt) { hintGlow.position.set(hintAt[0], hintAt[1], .05); hintGlow.material.opacity = hintA * .35 * (.6 + .4 * Math.sin(t * 5)); hintGlow.scale.setScalar(1 + (1 - hintA) * 1.5); }
   }
-  let deerLook = 0;
+  let deerLook = 0, stopT = 0;
   return {
     group, update, hint, deer, pines, rock,
     lookAtCam() { deerLook = 1.8; },
