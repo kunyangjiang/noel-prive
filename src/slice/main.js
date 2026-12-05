@@ -55,6 +55,63 @@ export function startSlice() {
     return { group: g, dots };
   })();
 
+  // ---------- 雪幕：球里白茫茫的一片，落定时从上往下散开 ----------
+  const whiteout = new THREE.Mesh(new THREE.SphereGeometry(.965, 48, 32), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uAmt: { value: 0 }, uLevel: { value: 1.2 }, uTime: { value: 0 } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `uniform float uAmt, uLevel, uTime; varying vec3 vP;
+      float h(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
+      float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x), mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x), f.y),
+                   mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x), mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x), f.y), f.z); }
+      void main(){
+        // 往下飘的雪团纹理
+        vec3 q = vP * vec3(7.0, 4.0, 7.0) + vec3(0.0, uTime * 1.4, 0.0);
+        float n = n3(q) * .6 + n3(q * 2.3) * .4;
+        float edge = uLevel + (n - .5) * .22;                     // 落定的边缘是毛的，不是一条直线
+        float below = smoothstep(edge + .1, edge - .04, vP.y);
+        float a = uAmt * below * (.8 + .2 * n);
+        gl_FragColor = vec4(mix(vec3(.9,.92,.96), vec3(.99,.97,.93), n), a);
+      }`,
+  }));
+  whiteout.renderOrder = 10; whiteout.visible = false; interior.inner.add(whiteout);
+  // 毛毡回弹：先被压扁，再带一点弹性鼓起来
+  const puffS = u => u <= 0 ? .2 : u >= 1.6 ? 1 : 1 - .8 * Math.exp(-4.2 * u) * Math.cos(7.5 * u);
+  function puffTargets() {
+    const list = interior.firs.map(f => ({ o: f.feltSet ? f.feltSet.group : f.group, x: f.group.position.x, base: false }));
+    list.push({ o: interior.cabin.felt, x: interior.cabin.group.position.x, base: false });
+    if (dio) list.push({ o: dio.group, x: 0, base: true });
+    return list;
+  }
+  function setPuff(o, s, base) {
+    o.scale.set(1 + (1 - s) * .25, s, 1 + (1 - s) * .25);
+    if (base) { o.scale.x = o.scale.z = 1; o.position.y = FLOOR_Y * (1 - s); } // 舞台整体从地面往上鼓
+  }
+  function woolTransition(tr, dt) {
+    const t = tr.t;
+    whiteout.visible = true;
+    whiteout.material.uniforms.uTime.value += dt;
+    const U = whiteout.material.uniforms;
+    // 起雪：越下越密
+    U.uAmt.value = t < 1.4 ? ease(t / 1.4) * .96 : t < 3.6 ? .96 : .96 * (1 - ease((t - 3.6) / .7));
+    // 落定：雪线从球顶往地面降
+    U.uLevel.value = t < 1.6 ? 1.2 : 1.2 + (FLOOR_Y - .12 - 1.2) * ease((t - 1.6) / 2.0);
+    if (t < 1.6) interior.stirFlakes(dt * 3);
+    if (!tr.swapped) return;
+    // 雪线降到它们的高度之后，一个接一个鼓起来（从左到右轻微错开）
+    puffTargets().forEach(({ o, x, base }, i) => {
+      const u = (t - 2.55 - (x + 1) * .22 - (base ? .1 : 0)) / .75;
+      setPuff(o, puffS(u), base);
+    });
+    const k = Math.floor((t - 2.55) / .22);
+    if (k >= 0 && k < 6 && k >= tr.puffs) { tr.puffs = k + 1; sfx.flump(); }
+  }
+  function endWool() {
+    whiteout.visible = false;
+    puffTargets().forEach(({ o, base }) => setPuff(o, 1, base));
+  }
+
   // ---------- 状态 ----------
   let segI = clamp((+q.get('seg') || 1) - 1, 0, SEGS.length - 1);
   let lg = null, dio = null, mode = 'start', modeT = 0, hintN = 0;
@@ -214,7 +271,16 @@ export function startSlice() {
 
   // ---------- 换景（摇一摇，小世界换一副样子） ----------
   let trans = null;
-  function beginTransition(next) { trans = { t: 0, next, swapped: false }; mode = 'trans'; log.finish(); log.save(); sfx.swell(); }
+  // 木雕 → 羊毛毡：雪落下来是雪，落定之后是羊毛（借两个世界共有的“雪”过渡，不是剪辑）
+  //   0–1.4 秒  雪越下越密，球里白茫茫一片（木雕世界被雪盖住）
+  //   1.5 秒    白幕后面换成毛毡世界，所有东西先被“压扁”在雪下
+  //   1.6–3.6   雪从上往下落定：白幕从顶上开始散开，露出织物的天幕
+  //   2.6–4.2   落定的雪下面，毛毡的树、小屋、鹿一个接一个鼓起来（像被压扁的毛毡回弹）
+  function beginTransition(next) {
+    const wool = SEGS[segI].kind === 3 && SEGS[next].kind === 4;
+    trans = { t: 0, next, swapped: false, kind: wool ? 'wool' : 'flurry', T: wool ? 4.4 : 3.3, puffs: 0 };
+    mode = 'trans'; log.finish(); log.save(); sfx.swell();
+  }
   function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); }
 
   // ---------- 主循环 ----------
@@ -225,8 +291,10 @@ export function startSlice() {
 
   let last = performance.now(), stepT = 0;
   const sunDir = new THREE.Vector3(), cWarm = new THREE.Color(1, .84, .62), cCold = new THREE.Color(.58, .7, 1), tmpC = new THREE.Color();
+  // 调试步进：窗口在后台时浏览器会把动画降到每秒一帧，用它按 60 帧推进同一个主循环（只用于检查画面）
+  let virtualMs = null;
+  function loop(ms) { requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
   function frame(ms) {
-    requestAnimationFrame(frame);
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
     modeT += dt;
 
@@ -255,12 +323,13 @@ export function startSlice() {
     if (trans) {
       trans.t += dt;
       if (trans.t > .3 && trans.t < .4) interior.stirFlakes(3);
-      if (!trans.swapped && trans.t > 1.7) {
+      if (trans.kind === 'wool') woolTransition(trans, dt);
+      if (!trans.swapped && trans.t > (trans.kind === 'wool' ? 1.5 : 1.7)) {
         trans.swapped = true;
         if (trans.next >= 0) startSeg(trans.next);
         else { interior.inner.remove(dio.group); dio.dispose(); dio = null; interior.inner.add(finale.group); }
       }
-      if (trans.next >= 0 && trans.t > 3.3) { trans = null; mode = 'play'; }
+      if (trans.next >= 0 && trans.t > trans.T) { if (trans.kind === 'wool') endWool(); trans = null; mode = 'play'; }
       if (trans && trans.next < 0 && trans.t > 7.5) { trans = null; mode = 'end'; $('.sl-end').classList.add('on'); }
     }
 
@@ -268,7 +337,12 @@ export function startSlice() {
     if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shotTmp); cam.pos.copy(shotTmp.pos); cam.look.copy(shotTmp.look); if (mode === 'intro' && modeT > 7.4) { mode = 'play'; modeT = 0; } }
     else {
       if (!cam.frozenAt) gameShot(shotTmp);
-      if (trans && trans.next >= 0) { const u = Math.sin(Math.min(1, trans.t / 3.3) * Math.PI); const yaw = u * .85; const L = shotTmp.look, d = shotTmp.pos.clone().sub(L); d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.multiplyScalar(1 - u * .25); shotTmp.pos.copy(L).add(d); }
+      if (trans && trans.next >= 0 && trans.kind === 'wool') {
+        // 慢慢绕到侧前方、贴近球，看雪落定；最后回到游玩的位置
+        const u = Math.sin(Math.min(1, trans.t / trans.T) * Math.PI), yaw = u * .42;
+        const L = shotTmp.look, d = shotTmp.pos.clone().sub(L); d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.multiplyScalar(1 - u * .3);
+        shotTmp.pos.copy(L).add(d); shotTmp.pos.y -= u * .25; shotTmp.look.y -= u * .15;
+      } else if (trans && trans.next >= 0) { const u = Math.sin(Math.min(1, trans.t / 3.3) * Math.PI); const yaw = u * .85; const L = shotTmp.look, d = shotTmp.pos.clone().sub(L); d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.multiplyScalar(1 - u * .25); shotTmp.pos.copy(L).add(d); }
       if (mode === 'outro' || mode === 'end') {
         const tt = trans ? trans.t : 9;
         const u = ease((tt - 2.2) / 4.2);
@@ -331,7 +405,9 @@ export function startSlice() {
     renderer.render(interior.scene, camera);
     renderer.render(glassScene, camera);
   }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
+  const advance = sec => { if (virtualMs === null) virtualMs = last; const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { virtualMs += 1000 / 60; frame(virtualMs); } };
+  const realtime = () => { virtualMs = null; last = performance.now(); };
 
   function lampBounds() {
     const v = THREE.MathUtils.degToRad(camera.fov), dist = camera.position.distanceTo(cam.look);
@@ -343,7 +419,7 @@ export function startSlice() {
     const p = new THREE.Vector3(0, -1.0, .76).applyMatrix4(shell.base.matrixWorld).project(camera);
     const el = $('.sl-hand'); el.style.left = ((p.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p.y) / 2 * innerHeight) + 'px';
   }
-  window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, renderer, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
+  window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, renderer, advance, realtime, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
 }
 
 function injectCss() {
