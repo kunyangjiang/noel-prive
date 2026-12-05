@@ -1,7 +1,7 @@
 // 第 4 关 · 倾斜（雪景球）
 // 新规则：拖动木座 → 球倾斜 → 球里的“重力”跟着转；干的粉雪会顺着坡流动、堆积。
 // 沿用第 3 关：灯 = 日月；近 = 暖、远 = 冷。
-//   暖 + 晒到 → 粉雪变湿、变黏（不再流动）；再一直暖下去 → 湿雪会化掉。冷 → 湿雪变回粉雪。
+//   暖 + 晒到 → 粉雪变湿、变黏（不再流动）；冷 → 湿雪变回粉雪。（试玩后去掉了“久暖就化”：它只制造手速压力）
 //   小鹿：深的粉雪（堆得比地面高出一截）陷脚走不了；湿雪踩得住；有冰才能过湖；天黑不走。
 // 三段：①把雪倒进裂缝（倒过头会把路堵住）②只让一堆雪变黏，另一堆倒进裂缝 ③雪球：滚大、过冰、撞倒枯树搭桥
 import { W, H, clamp, dist, approach, glow, poly, circle, drawLantern, drawDeer } from './kit.js';
@@ -115,19 +115,18 @@ export function level4({ audio, log, done }) {
     const ldir = [sky.dir[0] * cs - sky.dir[1] * sn, sky.dir[0] * sn + sky.dir[1] * cs];
     const up = sky.up;
     const warm = T > .3, cold = T < -.3;
-    let wetChanged = false, melted = false;
+    let wetChanged = false;
     for (let k = 0; k < N; k++) {
       if (S.snow[k] <= .5) { S.wet[k] = 0; continue; }
       const x = colX(k), y = S.gnd[k] - S.snow[k] - 1;
       const lit = up && litAt(x, y, ldir, surf, S.rocks, inPoly);
       const w0 = S.wet[k];
-      if (warm && lit) { S.wet[k] = Math.min(1, S.wet[k] + dt / .9); if (S.wet[k] >= 1) S.wt[k] += dt; if (S.wt[k] > 1.5) { S.snow[k] = Math.max(0, S.snow[k] - dt * 2); melted = true; } }
-      else { S.wt[k] = 0; if (cold) S.wet[k] = Math.max(0, S.wet[k] - dt / 1.2); }
+      // 暖 + 晒到 → 变湿变黏；只有冷才会让它变回粉雪。这一关不再化雪：不考验手速，只考验想没想到
+      if (warm && lit) S.wet[k] = Math.min(1, S.wet[k] + dt / .9);
+      else if (cold) S.wet[k] = Math.max(0, S.wet[k] - dt / 2);
       if ((w0 < .5) !== (S.wet[k] < .5)) wetChanged = true;
     }
-    if (wetChanged) log.state(warm ? '一部分雪变湿变黏' : '湿雪变回粉雪');
-    if (melted && !S.meltLogged) { S.meltLogged = true; log.state('湿雪开始化掉'); }
-    if (!melted) S.meltLogged = false;
+    if (wetChanged && t - (S.wetLogT || -9) > 1.5) { S.wetLogT = t; log.state(warm ? '一部分雪变湿变黏' : '湿雪变回粉雪'); }
     flow(dt);
     if (Math.abs(tilt - lastTiltLog) > .2) { lastTiltLog = tilt; log.state('球倾斜'); }
     if (S.pond) { const a = S.pond.ice; if (cold) S.pond.ice = Math.min(1, a + dt / 1.6); if (warm) S.pond.ice = Math.max(0, a - dt / 1.2); if (a < 1 && S.pond.ice >= 1) log.state('湖面结冰'); if (a >= 1 && S.pond.ice < 1) log.state('湖面化了'); }
@@ -171,7 +170,7 @@ export function level4({ audio, log, done }) {
 
   function tips() {
     if (si === 0) return ['拖动球下面的木座，雪景球会倾斜，干的粉雪会往低处流。鹿被太深的粉雪挡住了。', '按住木座往右拖，把鹿前面的雪堆倒进右边的裂缝；裂缝填平、雪堆变矮后，把球扶正。倒得太猛，雪会堆到终点前面。'];
-    if (si === 1) return ['这次要往左倒，把中间的雪堆倒进左边的裂缝——可右边通往高台的雪坡也会被倒掉。', '湿雪是黏的，不会流。灯靠近球是暖：把灯放到球的右侧近处，只晒湿右边的雪坡（中间雪堆有石檐挡着晒不到）。', '雪坡变成灰蓝色后，马上把灯拿到不远不近处（太久会化掉），再按住木座往左拖。'];
+    if (si === 1) return ['这次要往左倒，把中间的雪堆倒进左边的裂缝——可右边通往高台的雪坡也会被一起倒掉。有没有办法让雪坡“粘住”？', '晒暖的雪会变湿、变黏，倾斜也不会流。把灯贴近球的正上方（靠近 = 暖），等右边的雪坡变成灰蓝色。中间的雪堆有石檐挡着，晒不到。', '雪坡变灰蓝后，灯留在原处别动，按住木座往左拖。'];
     return ['雪球在左边的浅坑里，滚过粉雪会变大，够大、够快才能撞倒枯树，让树横在裂缝上。', '湖是水的话雪球会沉下去。先把灯拿远让湖结冰，再把球往右倾斜，让雪球冲出去。'];
   }
   function onTip() { if (si === 0 && !everTilted) ghost = 3.2; }
@@ -198,9 +197,14 @@ export function level4({ audio, log, done }) {
     for (let k = 0; k < N; k++) {
       if (S.snow[k] < .3) continue;
       const x = colX(k), y = S.gnd[k] - S.snow[k], w = S.wet[k];
-      g.fillStyle = w > .5 ? `rgb(${190 * shade + 30 | 0},${205 * shade + 30 | 0},${225 * shade + 25 | 0})` : `rgb(${240 * shade + 15 | 0},${244 * shade + 11 | 0},${250 * shade + 5 | 0})`;
+      // 粉雪：蓬松的白；湿雪：明显发暗的灰蓝、表面一条亮边、偶尔有水珠闪光（一眼看出“不一样了”）
+      const mix = (a, b) => (a + (b - a) * w) | 0;
+      g.fillStyle = `rgb(${mix(240 * shade + 15, 120 * shade + 30)},${mix(244 * shade + 11, 145 * shade + 30)},${mix(250 * shade + 5, 185 * shade + 30)})`;
       g.fillRect(x - DX / 2, y, DX + .6, S.snow[k]);
-      if (w > .5) { g.fillStyle = `rgba(255,255,255,${.35 + .25 * Math.sin(t * 3 + k)})`; g.fillRect(x - 1, y, 2, 1.5); }
+      if (w > .5) {
+        g.fillStyle = `rgba(225,240,255,${.55 + .3 * Math.sin(t * 2 + k * .7)})`; g.fillRect(x - DX / 2, y, DX + .6, 1.6);
+        if ((k * 7 + Math.floor(t * 2)) % 9 === 0) { g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(x - 1, y + 2, 2, 2); }
+      } else if (w < .05 && k % 3 === 0) { g.fillStyle = `rgba(255,255,255,${.5 * shade})`; g.fillRect(x - 1, y - .8, 2, 1); }
     }
     S.rocks.forEach(r => poly(g, r, `rgb(${90 * shade | 0},${84 * shade | 0},${80 * shade | 0})`));
     if (S.tree) {
