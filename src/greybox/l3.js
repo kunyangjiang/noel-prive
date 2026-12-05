@@ -139,5 +139,14 @@ export function level3({ audio, log, done }) {
   }
 
   const dbg = { lamp(x, y) { L.tx = L.x = x; L.ty = L.y = y; }, get deer() { return deer; }, get T() { return T; }, get w() { return [drift, snow, water, gIce, pIce].map(v => +v.toFixed(2)); }, get S() { return typeof S !== 'undefined' ? S : null; }, tilt(v) { if (typeof tiltT !== 'undefined') tiltT = v; } };
-  return { dbg, update, draw, down, move, hint, get operable() { return cut <= 0; } };
+  function tips() {
+    const base = '灯在球外的方向，就是球里太阳的方向；灯靠近球是暖，拿远是冷。';
+    if (drift > .12) return [base, '石檐下的雪堆要暖光从右侧斜着照进去：太高被石檐挡住，太低被右边的松树挡住。', '把灯贴近球的右侧，高度大约在球心和顶部之间（斜上方三十多度）。'];
+    if (gIce < 1) {
+      if (water < .8) return ['沟是干的，冷也没用。坡上的雪化了会流进沟里。', '把灯放在球的正上方、靠近（暖），晒化坡上的雪。'];
+      return ['沟里有水了。', '把灯拿远，让球里变冷，沟里的水会结冰。'];
+    }
+    return ['湖要冻着，鹿才能过；可夜里鹿只走月光照到的地方。', '把灯拿远（冷），并放在球的正上方：月亮在头顶时，松树的影子才不会盖住湖面。'];
+  }
+  return { dbg, update, draw, down, move, hint, tips, get operable() { return cut <= 0; } };
 }

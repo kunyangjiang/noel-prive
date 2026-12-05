@@ -228,5 +228,16 @@ export function level1({ audio, log, done }) {
     if (!L.lit) { glow(g, L.x, L.y, 30 + Math.sin(t * 3) * 6, 'rgba(255,210,150,A)', .25); }
   }
 
-  return { update, draw, down, move, up, hint, get operable() { return !finished; } };
+  // 灯泡提示：由浅到深
+  function tips() {
+    if (phase === 'globe') return ['窗帘开了。用灯笼照一照窗台上的雪景球，看看会发生什么。', '把灯笼绕着雪景球慢慢移动半圈，球上的霜会被融掉。'];
+    if (!L.lit) return ['点一下灯笼。'];
+    return [
+      '你只能移动灯光。鸟怕灯，会飞去离灯最远、又不靠近猫的地方。',
+      '鸟想落到右下角的拉环上拉开窗帘，可猫守在旁边。先把灯放低、停住不动，地上的光斑会把猫引过去。',
+      '把猫引到左边，趁它还没回凳子（几秒内），把灯移到鸟旁边惊它，它就会落到拉环上。',
+    ];
+  }
+
+  return { update, draw, down, move, up, hint, tips, get operable() { return !finished; } };
 }

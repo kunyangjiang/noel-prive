@@ -61,5 +61,5 @@ export function level6({ audio, log, done }) {
     g.fillStyle = '#8a7a66'; g.beginPath(); g.ellipse(GLOBE.x + 46, GLOBE.y + 18, 7, 6, 0, 0, Math.PI * 2); g.fill();
   }
 
-  return { update, draw, down, move, up, get operable() { return write >= 1; } };   // 写字的那几秒算过场
+  return { update, draw, down, move, up, tips: () => ['用手指在窗玻璃的霜上随便画。'], get operable() { return write >= 1; } };   // 写字的那几秒算过场
 }

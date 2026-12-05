@@ -45,7 +45,8 @@ export function level4({ audio, log, done }) {
   let T = 0, tilt = 0, tiltT = 0, drag = null, cut = 0, pulse = 0, glintX = 0, glintA = 0;
   const deer = { x: 50, walk: 0, face: 1, why: '', fade: 1 };
   let lastTiltLog = 0, lastFill = false;
-  function reset(i) { si = i; S = stage(i); deer.x = S.start; deer.why = ''; tilt = tiltT = 0; log.state('第 ' + (i + 1) + ' 段开始'); }
+  let everTilted = false, stT = 0, ghost = 0, collapseT = 0, refill = 0, puff = 0;
+  function reset(i) { si = i; S = stage(i); deer.x = S.start; deer.why = ''; tilt = tiltT = 0; stT = 0; collapseT = 0; log.state('第 ' + (i + 1) + ' 段开始'); }
   reset(0);
 
   const idx = x => clamp(Math.round((x - X0) / DX), 0, N - 1);
@@ -59,7 +60,7 @@ export function level4({ audio, log, done }) {
   }
   function move(x, y, d) {
     if (!d) return;
-    if (drag) { tiltT = clamp(drag.t0 + (x - drag.x) / 150, -MAXTILT, MAXTILT); return; }
+    if (drag) { tiltT = clamp(drag.t0 + (x - drag.x) / 150, -MAXTILT, MAXTILT); if (Math.abs(tiltT) > .08) { everTilted = true; ghost = 0; } return; }
     L.tx = x; L.ty = y - 40;
   }
   function up() { if (drag) { log.attempt('倾斜到 ' + Math.round(tilt * 57) + '°'); drag = null; } }
@@ -97,6 +98,17 @@ export function level4({ audio, log, done }) {
     if (T0 <= .3 && T > .3) log.state('球里变暖'); if (T0 >= -.3 && T < -.3) log.state('球里变冷');
     pulse = Math.max(0, pulse - dt); glintA = Math.max(0, glintA - dt * .5);
     if (cut > 0) { cut -= dt; if (cut <= 0) { if (si < 2) reset(si + 1); else done(); } return; }
+    stT += dt; puff += dt;
+    // 还没人发现木座能拖：几秒后出现一只半透明的手，示范拖动木座
+    if (!everTilted && si === 0 && stT > 6 && ghost <= 0) ghost = 3.2;
+    ghost = Math.max(0, ghost - dt);
+    // 雪坡塌了（4-2 倒错了方向，或者化光了）→ 球里下一阵雪，这一段复原，不必找重来按钮
+    if (refill > 0) { refill -= dt; if (refill <= 0) { reset(si); log.attempt('雪坡塌了，下雪复原'); } }
+    else if (si === 1) {
+      let ramp = 0; for (let k = 0; k < N; k++) { const x = colX(k); if (x >= 280 && x <= 298) ramp += S.snow[k]; }
+      collapseT = ramp < 120 ? collapseT + dt : 0;
+      if (collapseT > 1.2) { refill = 2.4; audio.silk && audio.silk(); }
+    }
 
     // 本地坐标下的光方向
     const cs = Math.cos(-tilt), sn = Math.sin(-tilt);
@@ -157,8 +169,16 @@ export function level4({ audio, log, done }) {
     if (deer.x >= S.goal) { log.state('第 ' + (si + 1) + ' 段完成'); audio.swell(); audio.pluck(4 + si, .7); cut = 1.4; }
   }
 
+  function tips() {
+    if (si === 0) return ['拖动球下面的木座，雪景球会倾斜，干的粉雪会往低处流。鹿被太深的粉雪挡住了。', '按住木座往右拖，把鹿前面的雪堆倒进右边的裂缝；裂缝填平、雪堆变矮后，把球扶正。倒得太猛，雪会堆到终点前面。'];
+    if (si === 1) return ['这次要往左倒，把中间的雪堆倒进左边的裂缝——可右边通往高台的雪坡也会被倒掉。', '湿雪是黏的，不会流。灯靠近球是暖：把灯放到球的右侧近处，只晒湿右边的雪坡（中间雪堆有石檐挡着晒不到）。', '雪坡变成灰蓝色后，马上把灯拿到不远不近处（太久会化掉），再按住木座往左拖。'];
+    return ['雪球在左边的浅坑里，滚过粉雪会变大，够大、够快才能撞倒枯树，让树横在裂缝上。', '湖是水的话雪球会沉下去。先把灯拿远让湖结冰，再把球往右倾斜，让雪球冲出去。'];
+  }
+  function onTip() { if (si === 0 && !everTilted) ghost = 3.2; }
+
   function hint(n) {
     pulse = 1; glintA = 1;
+    if (!everTilted) ghost = 3.2;
     glintX = deer.why === 'powder' || deer.why === 'hole' ? deer.x + 30 : deer.why === 'crack' ? (S.ball ? S.ball.x : 290) : deer.x + 20;
   }
 
@@ -192,6 +212,8 @@ export function level4({ audio, log, done }) {
     if (S.ball && S.ball.sink <= 0) { const B = S.ball; circle(g, B.x, surf(B.x) - B.r, B.r, '#f2f6fb', 'rgba(150,170,200,.6)'); }
     if (glintA > 0) glow(g, glintX, surf(glintX) - 10, 26, 'rgba(255,255,255,A)', glintA * .4);
     drawDeer(g, deer.x, walk(deer.x), .62, '#5a3d2a', deer.face, deer.walk);
+    // 鹿被深粉雪挡住：前蹄刨雪，扬起雪粉
+    if (deer.why === 'powder') { const p = (puff % .9) / .9, px = deer.x + 9; for (let i = 0; i < 4; i++) circle(g, px + i * 3 - 3 + p * 6, surf(px) - 3 - p * (8 + i * 3), 1.4, `rgba(255,255,255,${(1 - p) * .9})`); }
     // 终点
     glow(g, S.goal + 6, surf(S.goal + 6) - 14, 18, 'rgba(255,230,170,A)', .3);
     if (!sky.up) { g.setTransform(g.getTransform()); }
@@ -199,14 +221,30 @@ export function level4({ audio, log, done }) {
     if (!sky.up) { g.save(); clipInside(g); g.fillStyle = 'rgba(2,4,10,.5)'; g.fillRect(C.x - R, C.y - R, 2 * R, 2 * R); g.restore(); }
     drawGlass(g, T, t);
     drawBase(g, tilt);
-    // 木座上的握把：可以拖
-    g.globalAlpha = .5 + .3 * Math.sin(t * 2) * (si === 0 && Math.abs(tilt) < .05 ? 1 : 0);
-    g.strokeStyle = '#c9a45a'; g.lineWidth = 2; g.beginPath(); g.moveTo(C.x - 30, BASE_Y + 34); g.lineTo(C.x + 30, BASE_Y + 34); g.stroke();
+    // 木座上的握把和左右箭头：可以拖（没拖过之前一直呼吸）
+    const breathe = everTilted ? .45 : .55 + .4 * Math.sin(t * 3);
+    g.globalAlpha = breathe;
+    g.strokeStyle = '#e0bb6a'; g.lineWidth = 2.5; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(C.x - 34, BASE_Y + 34); g.lineTo(C.x + 34, BASE_Y + 34); g.stroke();
+    const ax = everTilted ? 0 : 4 * Math.sin(t * 3);
+    [[-1, C.x - 52 - ax], [1, C.x + 52 + ax]].forEach(([s, x]) => { g.beginPath(); g.moveTo(x - 6 * s, BASE_Y + 27); g.lineTo(x, BASE_Y + 34); g.lineTo(x - 6 * s, BASE_Y + 41); g.stroke(); });
     g.globalAlpha = 1;
+    // 示范的手：按住木座，往右拖
+    if (ghost > 0) {
+      const p = clamp((3.2 - ghost) / 2.4, 0, 1), e = p < .5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
+      const hx = C.x - 30 + 90 * e, hy = BASE_Y + 40, a = Math.min(1, ghost * 2, (3.2 - ghost) * 3) * .75;
+      g.globalAlpha = a; g.fillStyle = '#f2ece2'; g.strokeStyle = 'rgba(40,30,20,.5)'; g.lineWidth = 1.5;
+      g.beginPath(); g.ellipse(hx + 4, hy + 26, 13, 16, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.roundRect ? g.roundRect(hx - 4, hy - 6, 9, 30, 4.5) : g.rect(hx - 4, hy - 6, 9, 30); g.fill(); g.stroke();
+      if (p > .05 && p < 1) { glow(g, hx, hy - 4, 14, 'rgba(255,230,170,A)', .6); }
+      g.globalAlpha = 1;
+    }
+    // 下雪复原
+    if (refill > 0) { g.save(); clipInside(g); for (let i = 0; i < 70; i++) { const fx = C.x - R + ((i * 53.7) % (2 * R)), fy = C.y - R + ((i * 97 + t * 60 * (1 + i % 3 * .3)) % (2 * R)); circle(g, fx, fy, 1.6, `rgba(255,255,255,${Math.min(1, refill)})`); } g.restore(); }
     drawLantern(g, L.x, L.y, t, 1, T > 0 ? '255,190,110' : '200,220,255');
     [0, 1, 2].forEach(i => circle(g, W / 2 + (i - 1) * 10, 44, 2, i <= si ? '#c9a45a' : '#3a4250'));
   }
 
   const dbg = { lamp(x, y) { L.tx = L.x = x; L.ty = L.y = y; }, get deer() { return deer; }, get T() { return T; }, get S() { return typeof S !== 'undefined' ? S : null; }, tilt(v) { if (typeof tiltT !== 'undefined') tiltT = v; } };
-  return { dbg, update, draw, down, move, up, hint, get operable() { return cut <= 0; } };
+  return { dbg, update, draw, down, move, up, hint, tips, onTip, get operable() { return cut <= 0; } };
 }

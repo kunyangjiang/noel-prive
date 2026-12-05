@@ -159,5 +159,8 @@ export function level5({ audio, log, done }) {
   }
 
   const dbg = { aim(a) { angT = a; }, get nodes() { return nodes; }, get phase() { return phase; }, get embers() { return embers.length; }, get floats() { return floats.length; } };
-  return { dbg, update, draw, down, move, hint, get operable() { return cut <= 0 && intro <= .4; } };
+  function tips() {
+    return ['在上方拖动可以移动太阳。光斑停在冰面上会融冰，放出冻住的光点。', '光点会朝太阳飘，碰到还暗着的枝就点亮它。树冠深处靠近树干的枝要特别处理。', '先在一侧融冰放出光点，再把太阳压到另一侧的低处，光点会贴着地面横飘进树冠底下。'];
+  }
+  return { dbg, update, draw, down, move, hint, tips, get operable() { return cut <= 0 && intro <= .4; } };
 }

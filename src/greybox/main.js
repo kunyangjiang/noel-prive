@@ -41,8 +41,27 @@ export function startGreybox() {
 
   let idx = Math.max(0, Math.min(LEVELS.length - 1, (+q.get('level') || 1) - 1));
   let lv = null, fade = 1, fadeDir = -1, pending = null, down = false, hintN = 0;
+  // 右上角的灯泡：点一下看一条提示，再点看更直接的一条
+  const BULB = [W - 24, 26], PT = [W - 62, 24];
+  let tipKey = '', tipN = 0, tipText = '', tipA = 0, tipHold = 0;
+  function tapBulb() {
+    const list = lv.tips ? lv.tips() : [];
+    if (!list.length) return;
+    if (list[0] !== tipKey) { tipKey = list[0]; tipN = 0; }
+    if (tipHold > 0 && tipN >= list.length) { tipHold = 0; return; }     // 已经是最后一条，再点就收起
+    tipN = Math.min(tipN + 1, list.length);
+    tipText = list[tipN - 1]; tipHold = 10;
+    log.bulb(tipN, tipText);
+    if (lv.onTip) lv.onTip(tipN);
+  }
+  function wrap(text, maxW) {
+    const lines = []; let line = '';
+    for (const ch of text) { if (g.measureText(line + ch).width > maxW && line) { lines.push(line); line = ch; } else line += ch; }
+    if (line) lines.push(line);
+    return lines;
+  }
   function start(i, retry = false) {
-    idx = i; hintN = 0;
+    idx = i; hintN = 0; tipHold = 0; tipKey = '';
     const [name, make] = LEVELS[i];
     if (retry) log.retry(); else log.begin(i + 1, name);
     lv = make({ audio, log, done: () => next() });
@@ -61,7 +80,8 @@ export function startGreybox() {
     audio.unlock();
     const [x, y] = toD(e);
     if (Math.hypot(x - RESET[0], y - RESET[1]) < 22) { start(idx, true); return; }
-    if (PLAYTEST && Math.hypot(x - (W - 24), y - 24) < 22) { showSummary(log); return; }
+    if (Math.hypot(x - BULB[0], y - BULB[1]) < 22) { tapBulb(); return; }
+    if (PLAYTEST && Math.hypot(x - PT[0], y - PT[1]) < 16) { showSummary(log); return; }
     cv.setPointerCapture(e.pointerId); down = true;
     if (fade < .5 && lv.down) lv.down(x, y);
   });
@@ -100,8 +120,30 @@ export function startGreybox() {
     circle(g, RESET[0], RESET[1], 9, null, '#9aa3b0', 1.6);
     g.beginPath(); g.moveTo(RESET[0] + 9, RESET[1] - 4); g.lineTo(RESET[0] + 9, RESET[1] + 1); g.lineTo(RESET[0] + 4, RESET[1]); g.strokeStyle = '#9aa3b0'; g.stroke();
     LEVELS.forEach((_, i) => circle(g, W / 2 + (i - 2.5) * 14, 22, i === idx ? 3.2 : 2.2, i <= idx ? '#d8b56a' : '#4a5260'));
-    if (PLAYTEST) { g.fillStyle = '#9aa3b0'; [-5, 0, 5].forEach(o => g.fillRect(W - 32, 24 + o - .8, 16, 1.6)); }
+    if (PLAYTEST) { g.fillStyle = '#9aa3b0'; [-5, 0, 5].forEach(o => g.fillRect(PT[0] - 8, PT[1] + o - .8, 16, 1.6)); }
     g.globalAlpha = 1;
+    // 灯泡：卡住一阵子（出现过世界线索）后会亮起来
+    const hasTips = lv.tips && lv.tips().length;
+    if (hasTips) {
+      const [bx, by] = BULB, on = hintN >= 1 || tipHold > 0;
+      const glowA = on ? .35 + .2 * Math.sin(t * 3) : 0;
+      if (glowA) { const gr = g.createRadialGradient(bx, by, 0, bx, by, 22); gr.addColorStop(0, `rgba(255,220,140,${glowA})`); gr.addColorStop(1, 'rgba(255,220,140,0)'); g.fillStyle = gr; g.fillRect(bx - 22, by - 22, 44, 44); }
+      g.globalAlpha = on ? .95 : .55;
+      g.lineWidth = 1.6; g.strokeStyle = on ? '#ffd98a' : '#9aa3b0';
+      g.beginPath(); g.arc(bx, by - 3, 7, Math.PI * .8, Math.PI * 2.2); g.lineTo(bx + 3.5, by + 6); g.lineTo(bx - 3.5, by + 6); g.closePath(); g.stroke();
+      g.beginPath(); g.moveTo(bx - 3, by + 9); g.lineTo(bx + 3, by + 9); g.stroke();
+      g.globalAlpha = 1;
+    }
+    tipHold = Math.max(0, tipHold - dt); tipA = Math.max(0, Math.min(1, tipA + (tipHold > 0 ? dt * 4 : -dt * 3)));
+    if (tipA > 0 && tipText) {
+      g.font = '15px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+      const lines = wrap(tipText, W - 64), lh = 22, bh = lines.length * lh + 22, by = 58;
+      g.globalAlpha = tipA;
+      g.fillStyle = 'rgba(14,18,26,.9)'; g.strokeStyle = 'rgba(255,217,138,.5)'; g.lineWidth = 1;
+      g.beginPath(); g.roundRect ? g.roundRect(18, by, W - 36, bh, 10) : g.rect(18, by, W - 36, bh); g.fill(); g.stroke();
+      g.fillStyle = '#ece6da'; lines.forEach((l, i) => g.fillText(l, 32, by + 11 + i * lh));
+      g.globalAlpha = 1; g.textBaseline = 'alphabetic';
+    }
     if (fade > 0) { g.fillStyle = `rgba(6,8,12,${fade})`; g.fillRect(0, 0, W, H); }
   }
   requestAnimationFrame(frame);

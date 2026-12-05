@@ -178,5 +178,10 @@ export function level2({ audio, log, done }) {
   }
 
   const dbg = { lamp(x, y) { L.tx = L.x = x; L.ty = L.y = y; }, get deer() { return deer; }, get stage() { return si; }, get fig() { return fig; } };
-  return { dbg, update, draw, down, move, hint, get operable() { return cut <= 0 && finale === 0; } };
+  function tips() {
+    if (si === 0) return ['鹿是影子，只能走在影子里。灯越低、越偏，影子越长。', '把灯拖到最左边、尽量放低，瓶子的影子就能一直铺到右边。'];
+    if (si === 1) return ['一个灯位不够，要分两步。书搭的桥洞下面永远是暗的。', '先从左边低处照，让鹿走进桥洞下；等它躲好，再把灯移到右边低处，用罐子的影子接到终点。'];
+    return ['灯的热会让转盘转动：把灯靠近风车停一会儿，它会转一格，换一个剪影。', '羊的影子太短，孩子的铁环中间漏光。转到冷杉，再从左边低处照，长三角影子能铺到终点。'];
+  }
+  return { dbg, update, draw, down, move, hint, tips, get operable() { return cut <= 0 && finale === 0; } };
 }
