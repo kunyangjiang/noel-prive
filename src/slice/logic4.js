@@ -1,0 +1,163 @@
+// 垂直切片 · 第 4 关的规则（纯逻辑）。三段：①雪倒进裂缝 ②只让雪坡变黏，再倒 ③雪球撞倒枯树
+// 摇篮底座：按住拖动就倾斜，松手会慢慢摆回水平（像真的摇篮）。
+// 暖 + 晒到 → 粉雪变湿变黏（不流）；冷 → 变回粉雪。不化雪（试玩后去掉了手速压力）。
+import { C, R, skyOf, tempOf, litAt, inPoly, clamp, approach } from './geom.js';
+
+export const G0 = 530, X0 = 42, DX = 4, N = 77;
+export const colX = i => X0 + i * DX;
+export const MAXTILT = .8;
+const REPOSE = 2.3;
+
+export function stage(i) {
+  const gnd = new Array(N).fill(G0), snow = new Array(N).fill(0), wet = new Array(N).fill(0);
+  const S = { i, gnd, snow, wet, rocks: [], pond: null, start: 50, goal: 330, ball: null, tree: null, crack: null };
+  const each = (a, b, f) => { for (let k = 0; k < N; k++) { const x = colX(k); if (x >= a && x <= b) f(k, x); } };
+  if (i === 0) {
+    S.goal = 290; // 倒多了的雪会堆在右边的球壁下，终点停在它前面
+    each(162, 194, k => gnd[k] = 555);
+    each(44, 156, (k, x) => snow[k] = Math.max(0, 30 * (1 - Math.abs(x - 100) / 56)));
+  } else if (i === 1) {
+    S.start = 48;
+    each(120, 140, k => gnd[k] = 550);
+    each(300, 346, k => gnd[k] = 494);
+    each(150, 214, (k, x) => snow[k] = Math.max(0, 20 * (1 - Math.abs(x - 182) / 32)));
+    each(232, 298, (k, x) => snow[k] = 36 * (x - 232) / 66 + 1);
+    S.rocks = [[[146, 470], [228, 470], [228, 530], [222, 530], [222, 478], [146, 478]]];
+  } else {
+    S.start = 46; S.goal = 336;
+    each(52, 68, (k, x) => gnd[k] = G0 + 3 * (1 - Math.abs(x - 60) / 8));
+    each(96, 150, k => snow[k] = 6);
+    S.pond = { x0: 160, x1: 230, ice: 0 };
+    each(160, 230, k => gnd[k] = 534);
+    S.crack = { x0: 272, x1: 310 };
+    each(272, 310, k => gnd[k] = 580);
+    S.tree = { x: 262, fall: 0, down: false };
+    S.ball = { x: 60, v: 0, r: 8, sink: 0, home: 60, roll: 0 };
+  }
+  return S;
+}
+
+export function createLogic4({ log, fx }) {
+  let S = stage(0);
+  const L = { x: 195, y: 212, tx: 195, ty: 212 };
+  const W = { T: 0, tilt: 0, tiltT: 0, holding: false, flow: 0, sky: null, done: false, stageDone: false, refill: 0 };
+  const deer = { x: 50, walk: 0, face: 1, why: '', moving: false };
+  let lastFill = false, collapseT = 0, wetLogT = -9, time = 0, lastTiltLog = 0;
+
+  function setStage(i) { S = stage(i); deer.x = S.start; deer.why = ''; W.tilt = W.tiltT = 0; W.stageDone = false; collapseT = 0; W.refill = 0; log.state('第 4 关第 ' + (i + 1) + ' 段开始'); }
+  const idx = x => clamp(Math.round((x - X0) / DX), 0, N - 1);
+  const surf = x => { const k = idx(x); return S.gnd[k] - S.snow[k]; };
+  const treeBridge = () => S.tree && S.tree.down && S.tree.fall >= 1;
+  const walkY = x => S.crack && treeBridge() && x >= S.crack.x0 - 4 && x <= S.crack.x1 + 4 ? G0 - 3 : surf(x);
+
+  function flow(dt) {
+    const s = Math.sin(W.tilt), c = Math.cos(W.tilt);
+    const U = k => -(colX(k) * s + (S.gnd[k] - S.snow[k]) * c);
+    // 落进坑里的雪会卡住压实：低于地面的那一截不再流走（试玩后改：不用掐时机松手）
+    const free = k => Math.max(0, S.snow[k] - Math.max(0, S.gnd[k] - G0));
+    let moved = 0;
+    for (let it = 0; it < 3; it++) for (let k = 0; k < N - 1; k++) {
+      const j = k + 1, d = U(k) - U(j);
+      if (d > REPOSE && free(k) > 0 && S.wet[k] < .5) { const m = Math.min(free(k), (d - REPOSE) * .22); S.snow[k] -= m; S.snow[j] += m; moved += m; }
+      else if (-d > REPOSE && free(j) > 0 && S.wet[j] < .5) { const m = Math.min(free(j), (-d - REPOSE) * .22); S.snow[j] -= m; S.snow[k] += m; moved += m; }
+    }
+    return moved;
+  }
+  function blockedAt(x) {
+    const k = idx(x);
+    if (S.pond && x >= S.pond.x0 && x <= S.pond.x1) return S.pond.ice >= 1 ? '' : 'pond';
+    if (S.crack && x >= S.crack.x0 - 2 && x <= S.crack.x1 + 2) return treeBridge() ? '' : 'crack';
+    const sy = S.gnd[k] - S.snow[k];
+    if (S.snow[k] > 2 && sy < G0 - 16 && S.wet[k] < .5 && S.gnd[k] >= G0) return 'powder';
+    if (sy > G0 + 6 && S.gnd[k] > G0 + 6) return 'hole';
+    return '';
+  }
+
+  function update(dt, bounds) {
+    time += dt;
+    L.tx = clamp(L.tx, bounds.x0, bounds.x1); L.ty = clamp(L.ty, bounds.y0, bounds.y1);
+    L.x = approach(L.x, L.tx, 9, dt); L.y = approach(L.y, L.ty, 9, dt);
+    const dd = Math.hypot(L.x - C.x, L.y - C.y);
+    if (dd < R + 20) { L.x = C.x + (L.x - C.x) / dd * (R + 20); L.y = C.y + (L.y - C.y) / dd * (R + 20); }
+    if (!W.holding) W.tiltT = approach(W.tiltT, 0, 1.6, dt);        // 摇篮慢慢摆回水平
+    const t0 = W.tilt; W.tilt = approach(W.tilt, W.tiltT, 7, dt); W.tiltVel = (W.tilt - t0) / Math.max(dt, 1e-4);
+    const sky = skyOf(L); W.sky = sky;
+    const T0 = W.T; W.T = approach(W.T, tempOf(sky.d), 1.3, dt);
+    if (T0 <= .3 && W.T > .3) log.state('球里变暖'); if (T0 >= -.3 && W.T < -.3) log.state('球里变冷');
+    if (W.stageDone || W.done) { W.flow = approach(W.flow, 0, 4, dt); return; }
+
+    // 雪坡塌了（4-2）→ 下一阵雪复原
+    if (W.refill > 0) { W.refill -= dt; if (W.refill <= 0) { Object.assign(S, stage(S.i)); deer.x = S.start; deer.why = ''; log.attempt('雪坡塌了，下雪复原'); } return; }
+    if (S.i === 1) {
+      let ramp = 0; for (let k = 0; k < N; k++) { const x = colX(k); if (x >= 280 && x <= 298) ramp += S.snow[k]; }
+      collapseT = ramp < 120 ? collapseT + dt : 0;
+      if (collapseT > 1.2) { W.refill = 2.6; fx.refill(); return; }
+    }
+
+    const cs = Math.cos(-W.tilt), sn = Math.sin(-W.tilt);
+    const ldir = [sky.dir[0] * cs - sky.dir[1] * sn, sky.dir[0] * sn + sky.dir[1] * cs];
+    const warm = W.T > .3, cold = W.T < -.3;
+    let wetChanged = false;
+    for (let k = 0; k < N; k++) {
+      if (S.snow[k] <= .5) { S.wet[k] = 0; continue; }
+      const x = colX(k), y = S.gnd[k] - S.snow[k] - 1;
+      const lit = sky.up && litAt(x, y, ldir, surf, S.rocks, inPoly);
+      const w0 = S.wet[k];
+      if (warm && lit) S.wet[k] = Math.min(1, S.wet[k] + dt / .9);
+      else if (cold) S.wet[k] = Math.max(0, S.wet[k] - dt / 2);
+      if ((w0 < .5) !== (S.wet[k] < .5)) wetChanged = true;
+    }
+    if (wetChanged && time - wetLogT > 1.5) { wetLogT = time; log.state(warm ? '一部分雪变湿变黏' : '湿雪变回粉雪'); fx.wet(warm); }
+    const moved = flow(dt);
+    W.flow = approach(W.flow, Math.min(1, moved * 2.5), 6, dt);
+    if (Math.abs(W.tilt - lastTiltLog) > .2) { lastTiltLog = W.tilt; log.state('球倾斜'); }
+    if (S.pond) { const a = S.pond.ice; if (cold) S.pond.ice = Math.min(1, a + dt / 1.6); if (warm) S.pond.ice = Math.max(0, a - dt / 1.2); if (a < 1 && S.pond.ice >= 1) { log.state('湖面结冰'); fx.freezeDone(); } if (a >= 1 && S.pond.ice < 1) log.state('湖面化了'); }
+    const crev = S.gnd.findIndex(v => v > 560);
+    if (crev >= 0 && !S.crack) { let full = true; for (let k = 0; k < N; k++) if (S.gnd[k] > 560 && S.gnd[k] - S.snow[k] > G0 + 6) full = false; if (full !== lastFill) { lastFill = full; log.state(full ? '裂缝被雪填平' : '裂缝又空了'); } }
+
+    // 雪球
+    const B = S.ball;
+    if (B) {
+      if (B.sink > 0) { B.sink -= dt; if (B.sink <= 0) { B.x = B.home; B.v = 0; B.r = 8; B.big = false; } }
+      else {
+        const k = idx(B.x), slope = (surf(B.x + 3) - surf(B.x - 3)) / 6;
+        const onIce = S.pond && B.x > S.pond.x0 && B.x < S.pond.x1 && S.pond.ice >= 1;
+        const onWater = S.pond && B.x > S.pond.x0 + 6 && B.x < S.pond.x1 - 6 && S.pond.ice < 1;
+        B.v += 300 * (Math.sin(W.tilt) + Math.cos(W.tilt) * slope * .9) * dt;
+        const damp = S.wet[k] > .5 ? 7 : onIce ? .05 : S.snow[k] > 1 ? .9 : .5;
+        B.v *= Math.exp(-damp * dt);
+        B.x += B.v * dt; B.roll += B.v * dt / Math.max(4, B.r);
+        if (S.snow[k] > 1 && S.wet[k] < .5 && Math.abs(B.v) > 8 && B.r < 14) { const m = Math.min(S.snow[k] - .5, Math.abs(B.v) * dt * .06); S.snow[k] -= m; B.r = Math.min(14, B.r + m * .8); if (B.r > 11 && !B.big) { B.big = true; log.state('雪球滚大了'); } }
+        if (onWater) { B.sink = 1.6; log.attempt('雪球沉进水里'); fx.splash(B.x); }
+        const T_ = S.tree;
+        if (T_ && !T_.down && B.x + B.r > T_.x - 3 && B.v > 0) {
+          if (B.r >= 11 && B.v > 60) { T_.down = true; log.state('雪球撞倒枯树，树横在裂缝上'); fx.treeFall(); }
+          else { if (B.v > 20) { log.attempt(B.r < 11 ? '雪球太小，弹回来' : '雪球太慢，弹回来'); fx.bump(); } B.v = -B.v * .35; B.x = T_.x - 3 - B.r; }
+        }
+        if (S.crack && B.x > S.crack.x0 && B.x < S.crack.x1 && !treeBridge()) { B.sink = 1.2; log.attempt('雪球掉进裂缝'); }
+        B.x = clamp(B.x, X0 + B.r, X0 + (N - 1) * DX - B.r);
+      }
+      if (S.tree && S.tree.down) S.tree.fall = Math.min(1, S.tree.fall + dt * 1.4);
+    }
+
+    // 鹿
+    deer.moving = false;
+    if (!sky.up) { if (deer.why !== 'dark') { deer.why = 'dark'; log.attempt('天黑，鹿停下'); } return; }
+    const ahead = deer.x + 6, b = blockedAt(ahead);
+    const step = Math.abs(walkY(ahead) - walkY(deer.x));
+    if (!b && step < 9 && deer.x < S.goal) { deer.x += 30 * dt; deer.walk += dt * 9; deer.face = 1; deer.moving = true; if (deer.why) deer.why = ''; }
+    else if (deer.x < S.goal) { const why = b || 'steep'; if (deer.why !== why) { deer.why = why; log.attempt('鹿停下：' + ({ powder: '粉雪太深', pond: '湖是水', crack: '裂缝', hole: '裂缝', steep: '太陡' })[why]); } }
+    if (deer.x >= S.goal) { W.stageDone = true; log.state('第 4 关第 ' + (S.i + 1) + ' 段完成'); }
+  }
+
+  function tips() {
+    if (S.i === 0) return ['按住球下面的摇篮底座左右拖，雪景球会倾斜，干的粉雪会往低处流。鹿被太深的粉雪挡住了。', '按住底座往右拖住不放，鹿前面的雪堆会流进右边的裂缝，落进去的雪会卡住；雪堆流走后松手就行。'];
+    if (S.i === 1) return ['要往左倒，把中间的雪堆倒进左边的裂缝——可右边通往高台的雪坡也会被一起倒掉。有没有办法让雪坡“粘住”？', '晒暖的雪会变湿、变黏，倾斜也不会流。把灯贴近球的正上方（靠近 = 暖），等右边雪坡变得暗而发亮。中间的雪堆有石檐挡着，晒不到。', '雪坡变湿后，灯留在原处，按住底座往左拖。'];
+    return ['雪球在左边的浅坑里，滚过粉雪会变大，够大、够快才能撞倒枯树，让树横在裂缝上。', '湖是水的话雪球会沉下去。先把灯拿远让湖结冰，再按住底座往右拖，让雪球冲出去。'];
+  }
+
+  return {
+    L, W, deer, get S() { return S; }, update, setStage, tips, surf, walkY, idx,
+    hold(v) { W.holding = true; W.tiltT = clamp(v, -MAXTILT, MAXTILT); }, release() { W.holding = false; },
+  };
+}
