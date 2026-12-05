@@ -204,7 +204,9 @@ stage.addEventListener('pointermove', e => {
   const [x, y] = toDesign(e);
   [lantern.tx, lantern.ty] = clampToWindow(x + drag.dx, y + drag.dy + drag.off);
 });
-const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+const end = e => { audio.unlock(); if (drag && e.pointerId === drag.id) drag = null; };
+// iOS 只在手指抬起时允许启动声音；按下时排进去的声音会在这里一并响起
+addEventListener('touchend', () => audio.unlock(), { passive: true });
 stage.addEventListener('pointerup', end);
 stage.addEventListener('pointercancel', end);
 
@@ -305,7 +307,7 @@ function frame(ms) {
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);
     if (fpsAcc > .5) {
-      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''}`;
+      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''} · 声音 ${audio.state}`;
       fpsAcc = 0; fpsN = 0; worst = 0;
     }
   }

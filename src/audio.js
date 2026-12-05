@@ -3,8 +3,20 @@
 // 底音：三层持续的和声，随点亮的进度一层层加进来。
 const SCALE = [587.33, 659.26, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98, 1760.0];
 
+// 0.5 秒无声 WAV（8kHz 单声道），用作 iOS 旧系统的会话保持
+function silentWav() {
+  const n = 4000, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
 export function createAudio() {
-  let ctx = null, master, verb, layers = [];
+  let ctx = null, master, verb, layers = [], keepAlive = null;
 
   function impulse(sec) {
     const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -32,11 +44,28 @@ export function createAudio() {
   }
 
   return {
-    /** 必须在一次用户手势里调用（iOS / 微信的要求） */
+    get state() { return ctx ? ctx.state + (navigator.audioSession ? '/session' : keepAlive ? '/keepalive' : '') : '未启动'; },
+    /**
+     * 必须在用户手势里调用。注意 iOS 只认手指"抬起"（pointerup / touchend）为有效手势，
+     * 按下（pointerdown）时创建的 AudioContext 会一直挂起，所以按下和抬起都要调用。
+     */
     unlock() {
-      if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
+      if (ctx) {
+        if (ctx.state !== 'running') ctx.resume();
+        if (keepAlive && keepAlive.paused) keepAlive.play().catch(() => {});
+        return;
+      }
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
+      // iOS 静音键：Web Audio 默认归为"环境音"，静音键一开就没声音。
+      // 新系统可直接声明为"播放"类；旧系统用一段循环的无声音频把会话切到播放类。
+      if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+      else if (/iP(hone|ad|od)/.test(navigator.userAgent)) {
+        keepAlive = new Audio(silentWav());
+        keepAlive.loop = true;
+        keepAlive.setAttribute('playsinline', '');
+        keepAlive.play().catch(() => {});
+      }
       ctx = new AC();
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -18; comp.ratio.value = 3;
@@ -52,7 +81,8 @@ export function createAudio() {
       ];
       // 回到页面时恢复
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) ctx.suspend(); else ctx.resume();
+        if (document.hidden) { ctx.suspend(); keepAlive && keepAlive.pause(); }
+        else { ctx.resume(); keepAlive && keepAlive.play().catch(() => {}); }
       });
     },
 
