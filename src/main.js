@@ -133,7 +133,10 @@ function launch(points, { speed = 140, onEnd } = {}) {
 
 function lightCandle(c) {
   c.on = true; touched();
-  audio.wick(1); haptics.kindle();
+  audio.wick(1);
+  // 震动留到下一个触摸事件里发（iOS 只认在用户操作事件里触发的触感）；拖动中通常十几毫秒内就会到
+  pendingHaptic = true;
+  setTimeout(() => { if (pendingHaptic) { pendingHaptic = false; haptics.kindle(); } }, 80);
   kindle.paint(c.x, c.y - c.h, 30, .5);
   // 火从烛座出发，沿金带分两路：一路去枝梢，一路回主干
   const band = bandOf(c.tier, c.s);
@@ -206,12 +209,16 @@ stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture(e.pointerId);
   [lantern.tx, lantern.ty] = clampToWindow(x + drag.dx, y + drag.dy + off);
 });
+let pendingHaptic = false;
+const flushHaptic = () => { if (pendingHaptic) { pendingHaptic = false; haptics.kindle(); } };
+stage.addEventListener('touchmove', flushHaptic, { passive: true });
 stage.addEventListener('pointermove', e => {
+  flushHaptic();
   if (!drag || e.pointerId !== drag.id) return;
   const [x, y] = toDesign(e);
   [lantern.tx, lantern.ty] = clampToWindow(x + drag.dx, y + drag.dy + drag.off);
 });
-const end = e => { audio.unlock(); if (drag && e.pointerId === drag.id) drag = null; };
+const end = e => { audio.unlock(); flushHaptic(); if (drag && e.pointerId === drag.id) drag = null; };
 // iOS 只在手指抬起时允许启动声音；按下时排进去的声音会在这里一并响起
 addEventListener('touchend', () => audio.unlock(), { passive: true });
 stage.addEventListener('pointerup', end);
