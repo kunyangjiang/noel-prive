@@ -81,6 +81,8 @@ export function startGreybox() {
     const [x, y] = toD(e);
     if (Math.hypot(x - RESET[0], y - RESET[1]) < 22) { start(idx, true); return; }
     if (Math.hypot(x - BULB[0], y - BULB[1]) < 22) { tapBulb(); return; }
+    // 灰盒方便测试：点顶部的关卡小点，直接跳到那一关
+    if (y < 44) { const i = Math.round((x - W / 2) / 14 + 2.5); if (i >= 0 && i < LEVELS.length && Math.abs(x - (W / 2 + (i - 2.5) * 14)) < 7) { log.save(); start(i); fade = 1; fadeDir = -1; return; } }
     if (PLAYTEST && Math.hypot(x - PT[0], y - PT[1]) < 16) { showSummary(log); return; }
     cv.setPointerCapture(e.pointerId); down = true;
     if (fade < .5 && lv.down) lv.down(x, y);
