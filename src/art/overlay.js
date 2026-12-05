@@ -109,6 +109,68 @@ export function createGlint(svg) {
   };
 }
 
+/**
+ * 蝴蝶结（可解开）。整扇窗是一份被系好的礼物。
+ * 两环大小不同、两条飘带长短不一、末端剪成燕尾——手绘，与 S1h 相同。
+ */
+export function createBow(svg) {
+  const KX = 195, KY = 58;   // 结心
+  const root = el(svg, 'g');
+  const f = { fill: VERM, stroke: GL, 'stroke-width': 1, 'stroke-linejoin': 'round' };
+  const part = (d, extra = {}, crease) => {
+    const g = el(root, 'g');
+    el(g, 'path', { d, ...f, ...extra });
+    if (crease) el(g, 'path', { d: crease, fill: 'none', stroke: '#7a2618', 'stroke-width': 1 });
+    const sh = el(g, 'path', { d, fill: '#000', opacity: .5 });       // 随环境光变暗
+    return { g, sh };
+  };
+  const tailL = part('M191,62 C186,78 176,92 166,110 L174,107 L172,118 C182,98 190,80 196,64 Z');
+  const tailR = part('M199,62 C206,74 210,86 220,98 L212,98 L218,108 C206,94 199,80 194,64 Z');
+  const loopL = part('M195,58 C181,36 152,30 149,47 C147,60 170,66 195,58 Z', {}, 'M193,57 C178,46 162,43 157,48');
+  const loopR = part('M195,58 C206,33 236,28 240,44 C243,58 219,65 195,58 Z', {}, 'M197,56 C209,44 226,40 233,45');
+  const knot = part('M188,52 C193,49 198,49 203,52 L201,65 C197,67 193,67 190,65 Z', { fill: '#a0361f' });
+  const parts = [tailL, tailR, loopL, loopR, knot];
+
+  return {
+    hit(x, y) { return x > 140 && x < 250 && y > 22 && y < 125; },
+    /** light：0–1 的受光程度；u：解开的进度 0–1；pull：拉飘带时的预拉伸（0–1） */
+    update(light, u, pull) {
+      parts.forEach(p => p.sh.setAttribute('opacity', (1 - light).toFixed(3)));
+      const e = u * u * (3 - 2 * u);
+      // 两环：向外翻、收拢、淡出
+      loopL.g.setAttribute('transform', `rotate(${(-38 * e).toFixed(2)} ${KX} ${KY}) translate(${KX} ${KY}) scale(${(1 - .75 * e).toFixed(3)}) translate(${-KX} ${-KY})`);
+      loopR.g.setAttribute('transform', `rotate(${(42 * e).toFixed(2)} ${KX} ${KY}) translate(${KX} ${KY}) scale(${(1 - .75 * e).toFixed(3)}) translate(${-KX} ${-KY})`);
+      loopL.g.setAttribute('opacity', (1 - e).toFixed(3));
+      loopR.g.setAttribute('opacity', (1 - e).toFixed(3));
+      knot.g.setAttribute('opacity', (1 - Math.min(1, e * 1.6)).toFixed(3));
+      // 飘带：被拉长一点，然后落下去
+      const fall = Math.max(0, u - .15) / .85, drop = 340 * fall * fall;
+      tailL.g.setAttribute('transform', `translate(${(-14 * fall).toFixed(1)} ${(drop + pull * 10).toFixed(1)}) rotate(${(-28 * fall).toFixed(2)} 191 62)`);
+      tailR.g.setAttribute('transform', `translate(${(16 * fall).toFixed(1)} ${(drop * 1.1 + pull * 12).toFixed(1)}) rotate(${(24 * fall).toFixed(2)} 199 62)`);
+      tailL.g.setAttribute('opacity', (1 - fall).toFixed(3));
+      tailR.g.setAttribute('opacity', (1 - fall).toFixed(3));
+    },
+  };
+}
+
+/** 顶星被点亮后的光：八道细长的光线，慢慢转；不是泛光 */
+export function createStarGlow(svg, { x, y }) {
+  const g = el(svg, 'g', { transform: `translate(${x},${y})`, opacity: 0 });
+  const rot = el(g, 'g');
+  for (let j = 0; j < 16; j++) {
+    const r = j * Math.PI / 8, L = j % 2 ? 34 + (j % 4) * 6 : 70 + (j % 4 === 0 ? 30 : 0);
+    el(rot, 'line', { x1: Math.cos(r) * 8, y1: Math.sin(r) * 8, x2: Math.cos(r) * L, y2: Math.sin(r) * L, stroke: j % 2 ? '#e3c77c' : '#fff2d0', 'stroke-width': j % 2 ? .5 : .8, opacity: j % 2 ? .35 : .55, 'stroke-linecap': 'round' });
+  }
+  el(g, 'circle', { r: 9, fill: '#f3c77a', opacity: .32 });
+  el(g, 'circle', { r: 3.6, fill: '#fff4d8' });
+  return {
+    update(level, t) {
+      g.setAttribute('opacity', level.toFixed(3));
+      rot.setAttribute('transform', `rotate(${(t * 4 % 360).toFixed(2)}) scale(${(.7 + .3 * level).toFixed(3)})`);
+    },
+  };
+}
+
 /** 蜡烛火苗 */
 export function createCandleFlames(svg, candles) {
   const g = el(svg, 'g');

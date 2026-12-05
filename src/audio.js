@@ -71,34 +71,44 @@ export function createAudio(opts = {}) {
     src.connect(lp); lp.connect(g); g.connect(master);
     src.start(t, Math.random()); src.stop(t + dur + .2);
   }
-  // 噼啪：几粒极短的高频噪声，时间和响度都随机
+  // 噼啪：几粒极短的噪声。间隔随机、越往后越稀、越轻，像火苗刚立起时的几下，然后就安静
   function crackles(t, n, span, vel) {
+    let tc = t;
     for (let i = 0; i < n; i++) {
-      const tc = t + Math.pow(Math.random(), 1.6) * span;   // 前密后疏
+      const fade = 1 - i / n;                                   // 后面的更轻
+      tc += (.012 + Math.random() * .05) * (1 + i * .9);        // 间隔越来越大，不等距
+      if (tc > t + span) break;
       const c = noiseSrc();
-      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200 + Math.random() * 2600;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.value = 1800 + Math.random() * 3800; bp.Q.value = 1.2 + Math.random() * 2;
       const cg = ctx.createGain();
+      const peak = (.012 + Math.random() * .028) * vel * (.35 + .65 * fade);
+      const len = .004 + Math.random() * .01;
       cg.gain.setValueAtTime(0, tc);
-      cg.gain.linearRampToValueAtTime((.02 + Math.random() * .035) * vel, tc + .001);
-      cg.gain.exponentialRampToValueAtTime(.0001, tc + .006 + Math.random() * .012);
-      c.connect(hp); hp.connect(cg); cg.connect(master);
-      c.start(tc, Math.random()); c.stop(tc + .03);
+      cg.gain.linearRampToValueAtTime(peak, tc + .0008);
+      cg.gain.exponentialRampToValueAtTime(.00005, tc + len);
+      c.connect(bp); bp.connect(cg); cg.connect(master);
+      c.start(tc, Math.random() * 1.5); c.stop(tc + len + .01);
     }
   }
-  // 燃烧声：很轻、很宽的嘶声，带一点不规则的起伏，慢慢退去
+  // 燃烧声：很轻的嘶声。起伏是随机的（低通后的噪声），不是规则的抖动；
+  // 起伏深度跟着音量一起退，先淡到听不见再停，不会突然断掉
   function hiss(t, level, dur) {
     const src = noiseSrc(); src.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = .4;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(level, t + .25);
-    g.gain.setTargetAtTime(0, t + .4, dur / 3);
-    const lfo = ctx.createOscillator(), lg = ctx.createGain();
-    lfo.frequency.value = 5 + Math.random() * 3; lg.gain.value = level * .45;
-    lfo.connect(lg); lg.connect(g.gain);
-    src.connect(bp); bp.connect(g); g.connect(master);
-    src.start(t, Math.random()); lfo.start(t);
-    src.stop(t + dur + 1); lfo.stop(t + dur + 1);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = .5;
+    const flutter = ctx.createGain(); flutter.gain.value = 1;          // 随机起伏
+    const mod = noiseSrc(); mod.loop = true;
+    const mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 9;
+    const mg = ctx.createGain(); mg.gain.value = 25;                    // 低通后噪声很小（约 ±0.012），放大到约 ±0.3
+    mod.connect(mlp); mlp.connect(mg); mg.connect(flutter.gain);
+    const env = ctx.createGain();                                       // 包络：起伏也被它一起压下去
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(level, t + .12);
+    env.gain.exponentialRampToValueAtTime(level * .3, t + dur * .45);
+    env.gain.exponentialRampToValueAtTime(.00002, t + dur);
+    src.connect(bp); bp.connect(flutter); flutter.connect(env); env.connect(master);
+    src.start(t, Math.random()); mod.start(t, Math.random());
+    src.stop(t + dur + .05); mod.stop(t + dur + .05);
   }
 
   function impulse(sec) {
@@ -195,8 +205,8 @@ export function createAudio(opts = {}) {
       const t = ctx.currentTime + delay;
       puff(t, { f0: 600, f1: 2000, f2: 1100, peak: .07 * vel, attack: .02, dur: .45, wet: .5 });
       thump(t, .16 * vel, .3);
-      crackles(t + .03, 3 + Math.floor(Math.random() * 3), .3, vel);
-      hiss(t + .05, .004 * vel, 1.4);
+      crackles(t + .02, 2 + Math.floor(Math.random() * 3), .2, vel);
+      hiss(t + .04, .0035 * vel, .6);
     },
 
     /**
@@ -218,6 +228,30 @@ export function createAudio(opts = {}) {
         o.connect(lp); o.start(t); o.stop(t + 1.9);
       });
       lp.connect(g); g.connect(master); g.connect(verb);
+    },
+
+    /** 丝带滑开：一道柔软的、往下走的气声 */
+    silk() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const src = noiseSrc();
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;
+      bp.frequency.setValueAtTime(5200, t); bp.frequency.exponentialRampToValueAtTime(1300, t + .7);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.05, t + .12);
+      g.gain.exponentialRampToValueAtTime(.00002, t + .9);
+      const w = ctx.createGain(); w.gain.value = .5;
+      src.connect(bp); bp.connect(g); g.connect(master); g.connect(w); w.connect(verb);
+      src.start(t, Math.random()); src.stop(t + .95);
+    },
+
+    /** 门打开：很低的一下，像木头翼板离开框 */
+    open() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      thump(t, .22, 1.2);
+      puff(t + .05, { f0: 200, f1: 600, f2: 180, peak: .03, attack: .4, dur: 2.2, wet: .9 });
     },
 
     /** 和声慢慢涌起再退下（花环在蝴蝶结下汇合时） */
@@ -247,8 +281,8 @@ export function createAudio(opts = {}) {
       const t = ctx.currentTime;
       puff(t, { f0: 320, f1: 2600, f2: 800, peak: .13, attack: .05, dur: 1.1, wet: .6 });
       thump(t + .02, .3, .55);
-      crackles(t + .06, 5 + Math.floor(Math.random() * 3), .6, 1);
-      hiss(t + .15, .008, 2.8);
+      crackles(t + .05, 4 + Math.floor(Math.random() * 3), .38, 1);
+      hiss(t + .1, .006, 1.3);
     },
   };
 }

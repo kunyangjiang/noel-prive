@@ -1,8 +1,11 @@
-// 第一乐章（点灯、带光显影）+ 第二乐章（传光：蜡烛 → 金带上的火星 → 草编星连锁；星坠 → 花环）
+// 第一乐章（点灯、带光显影）
+// 第二乐章（传光：蜡烛 → 金带上的火星 → 草编星连锁；星坠 → 花环）
+// 第三乐章（顶星 → 光沿树干倾泻 → 解开蝴蝶结 → 画框两扇门打开 → 光点重组成八芒星 → 自由模式）
 import { W, H } from './art/palette.js';
-import { build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, bandOf } from './art/scene.js';
+import { build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, STAR, bandOf } from './art/scene.js';
 import { createCompositor } from './gl/compositor.js';
-import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint } from './art/overlay.js';
+import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint, createBow, createStarGlow } from './art/overlay.js';
+import { createFinale } from './finale.js';
 import { createKindle } from './kindle.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
@@ -23,6 +26,7 @@ if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no 
 const kindle = createKindle(comp);
 const audio = createAudio();
 const haptics = createHaptics();
+const finale = createFinale(stage, audio);
 
 /* ---------- 尺寸与栅格化 ---------- */
 // 构图固定在 390×844 的设计坐标里；屏幕更宽或更高时，画框向外延展填满屏幕。
@@ -57,6 +61,7 @@ async function layout() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
   canvas.width = pw; canvas.height = ph;
+  if (!finale.active) finale.layout(view, pw, ph);
   const key = `${pw}x${ph}`;
   if (key === rasterKey) return;
   rasterKey = key;
@@ -114,6 +119,9 @@ const flameViews = createCandleFlames(over, candles);
 const strawViews = createTwinkles(over, straws.map(s => [s.x, s.y, s.A * 1.15]));
 const dropViews = createTwinkles(over, drops.map(d => [d.x, d.sy, d.A * 1.2]));
 const sparkView = createSparkPool(over);
+const starView = createStarGlow(over, STAR);
+const bowView = createBow(over);
+const createBowHit = (x, y) => bowView.hit(x, y);
 const glint = createGlint(over);
 
 // 小东西被点着：一点火声，加一个很轻的拨音，音高沿和弦慢慢往上走
@@ -176,6 +184,50 @@ function lightDrop(d, i) {
   } });
 }
 
+/* ---------- 第三乐章 ---------- */
+const star = { on: false, level: 0 };
+const bow = { ready: false, untying: false, u: 0, pull: 0, drag: null };
+let opening = false;
+
+function lightStar() {
+  star.on = true; idle = 0;
+  audio.wick(1.3); audio.swell();
+  kindle.paint(STAR.x, STAR.y, 60, .6);
+  // 光从星沿树干往下倾泻，每经过一层，那一层的中心亮一下
+  const ys = [168, 190, 214, 242, 270, 307, 338, 378, 420, 460, 504, 550, 592];
+  launch([[STAR.x, STAR.y + 6], [STAR.x, 600]], { speed: 170 });
+  ys.forEach((y, i) => later((y - 150) / 170, () => {
+    kindle.paint(195, y + 4, 38, .55);
+    if (i % 2 === 0) audio.pluck(6 - (i >> 1), .5);
+  }));
+  // 倾泻到底后，还没亮的草编星一颗颗被接上
+  later(3, () => straws.filter(s => !s.on).forEach((s, i) => later(i * .35, () => lightStraw(s))));
+  later(4.2, () => { bow.ready = true; idle = 0; });
+}
+
+function untie() {
+  if (bow.untying) return;
+  bow.untying = true; bow.drag = null; idle = 0;
+  audio.silk(); audio.pluck(4, .6, .15); audio.pluck(6, .45, .35);
+  later(1.15, () => { opening = true; });   // 下一帧画完后截图、开门
+}
+
+// 截下当前画面（WebGL + 动态层），作为两扇门上的画
+async function openDoors() {
+  const snap = document.createElement('canvas');
+  snap.width = canvas.width; snap.height = canvas.height;
+  const sctx = snap.getContext('2d');
+  sctx.drawImage(canvas, 0, 0);                         // 必须紧跟在 draw 之后、同一帧里
+  const clone = over.cloneNode(true);
+  clone.setAttribute('width', snap.width); clone.setAttribute('height', snap.height);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+  try { const img = new Image(); img.src = url; await img.decode(); sctx.drawImage(img, 0, 0); } catch (e) {}
+  URL.revokeObjectURL(url);
+  finale.open(snap);
+  canvas.style.display = 'none'; over.style.display = 'none';
+}
+
 /* ---------- 调试捷径 ---------- */
 if (q.has('lit')) { lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5; }
 if (q.has('lx')) { lantern.x = lantern.tx = +q.get('lx'); lantern.y = lantern.ty = +q.get('ly'); }
@@ -198,6 +250,10 @@ function toDesign(e) {
 stage.addEventListener('pointerdown', e => {
   audio.unlock();
   const [x, y] = toDesign(e);
+  if (finale.active) { finale.pointer(x, y); stage.setPointerCapture(e.pointerId); return; }
+  if (opening || bow.untying) return;
+  // 解蝴蝶结：点一下，或按住往下拉飘带
+  if (bow.ready && createBowHit(x, y)) { bow.drag = { id: e.pointerId, y0: y }; stage.setPointerCapture(e.pointerId); return; }
   const near = Math.hypot(x - lantern.x, y - lantern.y) < 44;
   if (!lantern.on) {
     if (near) { lantern.on = true; audio.ignite(); haptics.light(); audio.setLevel(1); idle = 0; }
@@ -214,11 +270,23 @@ const flushHaptic = () => { if (pendingHaptic) { pendingHaptic = false; haptics.
 stage.addEventListener('touchmove', flushHaptic, { passive: true });
 stage.addEventListener('pointermove', e => {
   flushHaptic();
+  if (finale.active) { const [fx, fy] = toDesign(e); if (e.buttons || e.pointerType === 'touch') finale.pointer(fx, fy); return; }
+  if (bow.drag && e.pointerId === bow.drag.id) {
+    const [, by] = toDesign(e);
+    bow.pull = Math.max(0, Math.min(1, (by - bow.drag.y0) / 46));
+    if (bow.pull >= 1) untie();
+    return;
+  }
   if (!drag || e.pointerId !== drag.id) return;
   const [x, y] = toDesign(e);
   [lantern.tx, lantern.ty] = clampToWindow(x + drag.dx, y + drag.dy + drag.off);
 });
-const end = e => { audio.unlock(); flushHaptic(); if (drag && e.pointerId === drag.id) drag = null; };
+const end = e => {
+  audio.unlock(); flushHaptic();
+  if (finale.active) { finale.release(); return; }
+  if (bow.drag && e.pointerId === bow.drag.id) { untie(); return; }   // 点一下也算
+  if (drag && e.pointerId === drag.id) drag = null;
+};
 // iOS 只在手指抬起时允许启动声音；按下时排进去的声音会在这里一并响起
 addEventListener('touchend', () => audio.unlock(), { passive: true });
 stage.addEventListener('pointerup', end);
@@ -235,6 +303,13 @@ function frame(ms) {
   const t = now;
 
   for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= now) { const f = timers[i].fn; timers.splice(i, 1); f(); }
+
+  // 门已打开：交给终章
+  if (finale.active) {
+    finale.frame(t);
+    if (DEBUG) { fpsAcc += dt; fpsN++; if (fpsAcc > .5) { dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 终章${finale.formed ? ' · 已成形' : ''} · 声音 ${audio.state}${lastError ? ' · 报错 ' + lastError : ''}`; fpsAcc = 0; fpsN = 0; } }
+    return;
+  }
 
   // 灯笼：跟随目标，有重量；摆动是一根弹簧
   const px = lantern.x;
@@ -259,7 +334,11 @@ function frame(ms) {
     for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 24) lightCandle(c);
     straws.forEach(s => { if (!s.on && Math.hypot(s.x - lantern.x, s.y - lantern.y) < 22) lightStraw(s); });
     drops.forEach((d, i) => { if (!d.on && Math.hypot(d.x - lantern.x, d.sy - lantern.y) < 26) lightDrop(d, i); });
+    if (movementII && !star.on && Math.hypot(STAR.x - lantern.x, STAR.y + 4 - lantern.y) < 30) lightStar();
   }
+  if (star.on) star.level = Math.min(1, star.level + dt / 1.4);
+  if (bow.untying) bow.u = Math.min(1, bow.u + dt / 1.3);
+  if (!bow.drag) bow.pull *= Math.exp(-dt * 8);
   for (const c of candles) if (c.on) c.level = Math.min(1, c.level + dt / .7);
   for (const s of straws) if (s.on) {
     s.level = Math.min(1, s.level + dt / .6);
@@ -292,21 +371,23 @@ function frame(ms) {
 
   // 提示：闲置一会儿，离灯笼最近的、还没点亮的东西轻轻闪
   if (lantern.on) idle += dt;
-  let hint = null;
-  if (hot && idle > 6) {
+  let hint = null, wait = 6;
+  if (bow.ready) { if (!bow.untying) { hint = [195, 58]; wait = 2.5; } }     // 星亮之后：蝴蝶结的结
+  else if (hot && idle > 6 && !star.on) {
     const cand = [
       ...candles.filter(c => !c.on).map(c => [c.x, c.y - c.h - 3]),
       ...drops.filter(d => !d.on).map(d => [d.x, d.sy]),
     ];
-    if (!cand.length && movementII) cand.push([195, 146]);    // 下一步：顶星（第三乐章）
+    if (!cand.length && movementII) cand.push([STAR.x, STAR.y]);            // 第二乐章完成：顶星
     let best = Infinity;
     cand.forEach(p => { const dd = Math.hypot(p[0] - lantern.x, p[1] - lantern.y); if (dd < best) { best = dd; hint = p; } });
   }
   const pulse = Math.max(0, Math.sin(t * 2.4));
-  glint.update(hint ? hint[0] : 0, hint ? hint[1] : 0, hint ? pulse * Math.min(1, (idle - 6) / 1.5) : 0, t);
+  glint.update(hint ? hint[0] : 0, hint ? hint[1] : 0, hint && idle > wait ? pulse * Math.min(1, (idle - wait) / 1.5) : 0, t);
 
-  // 光源（上限 8）：灯笼、蜡烛、最多三粒火星
+  // 光源（上限 8）：灯笼、顶星、蜡烛、火星
   const lights = [[lantern.x, lantern.y - 2, 235, 1.2 * ease(lantern.lit) * (.9 + .1 * lf)]];
+  if (star.level > 0) lights.push([STAR.x, STAR.y, 270, .95 * ease(star.level) * (.95 + .05 * flick(t, 7))]);
   candles.forEach(c => { if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]); });
   sparks.filter(s => s.d < s.path.len).slice(0, 8 - lights.length).forEach(s => lights.push([s.x, s.y, 48, .55]));
 
@@ -317,6 +398,9 @@ function frame(ms) {
   straws.forEach((s, i) => strawViews[i].update(ease(s.level), t, s.phase));
   drops.forEach((d, i) => dropViews[i].update(ease(d.level), t, d.phase));
   sparkView.update(sparks.map(s => ({ x: s.x ?? 0, y: s.y ?? 0, tail: s.tail, a: 1 - s.end })));
+  starView.update(ease(star.level), t);
+  bowView.update(Math.min(1, frameAmb * .95 + star.level * .4), bow.u, bow.pull);
+  if (opening && !opening.started) { opening = { started: true }; openDoors(); }   // 紧跟 draw，同一帧截图
 
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);
@@ -327,12 +411,17 @@ function frame(ms) {
   }
 }
 
-// 调试：把整个第二乐章自动走一遍（?autoii）
-if (q.has('autoii')) {
+// 调试：把整个第二乐章自动走一遍（?autoii）；?autoiii 接着走完第三乐章
+if (q.has('autoii') || q.has('autoiii')) {
   lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5;
   setTimeout(() => {
     candles.forEach((c, i) => later(i * 1.2, () => lightCandle(c)));
     drops.forEach((d, i) => later(5 + i * 1.5, () => lightDrop(d, i)));
+    if (q.has('autoiii')) {
+      const f = q.has('fast') ? .3 : 1;
+      later(9 * f, () => { movementII = true; lightStar(); });
+      later(15 * f, untie);
+    }
   }, 300);
 }
 

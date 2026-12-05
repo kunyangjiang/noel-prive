@@ -110,6 +110,39 @@ export const DROPS = [[222, 58], [318, 50]].map(([a, len], k) => {
   return { ang: a, x, y, len, sy: y + len + 7, A: 6.5 + k * .8 };
 });
 
+/* ---------- 顶星 ---------- */
+export const STAR = { x: 195, y: 146 };
+const ORNAMENTS = [[150,300,0],[244,262,1],[128,420,2],[262,398,3],[214,506,4],[170,226,1],[96,512,0],[296,500,2]];
+
+/**
+ * 终章用：画面里所有"被光显影过"的点。
+ * c：0 亮金 1 素金 2 暗金 3 朱红 4 火色；tip：担任八芒星星尖的大光点
+ */
+export function lightPoints() {
+  const P = [];
+  BOUGHS.forEach(({ w, th, b }) => {
+    const n = Math.round(w / 13);
+    for (let j = 1; j < n; j++) { const t = j / n, [x, y] = b.P(t); P.push({ x, y: y + th * .18 * (1 - t), s: 1.1, c: 0 }); }
+  });
+  for (let x = 44; x < 350; x += 22) for (let y = 626; y < 708; y += 11) P.push({ x: x + 5.5, y: y + 5.5, s: 1.3, c: (x + y) % 22 ? 2 : 1 });
+  for (let i = -80; i < 80; i++) for (let j = -80; j < 80; j++) {
+    const u = 12 * i + 6, v = 12 * j + 6, x = (u - v) * Math.SQRT1_2, y = (u + v) * Math.SQRT1_2;
+    if (x > 42 && x < 348 && y > 716 && y < 742) P.push({ x, y, s: 1.4, c: 1 });
+  }
+  const { cx, cy, R } = GARLAND;
+  for (let a = 191.2, i = 0; a <= 349; a += 6.4, i++) {
+    if (i % 2) continue;
+    const r = a * Math.PI / 180, rr = R + (i % 4 ? 4.5 : -4);
+    P.push({ x: cx + Math.cos(r) * rr, y: cy + Math.sin(r) * rr, s: 1.5, c: i % 4 ? 3 : 0 });
+  }
+  ORNAMENTS.forEach(([x, y]) => P.push({ x, y, s: 2, c: 1 }));
+  CANDLES.forEach(c => P.push({ x: c.x, y: c.y - c.h - 3, s: 2.4, c: 4 }));
+  DROPS.forEach(d => P.push({ x: d.x, y: d.sy, s: 2.4, c: 4 }));
+  P.push({ x: STAR.x, y: STAR.y, s: 3.6, c: 4, tip: true });
+  STRAWS.forEach(([x, y]) => P.push({ x, y, s: 3, c: 4, tip: true }));
+  return P;
+}
+
 /* ---------- 藏在枝上的小鸟：只在光里看得见 ---------- */
 const BIRD = (() => { const [x, y] = findBough(5, -1).b.top[6]; return { x, y: y + .6 }; })();
 
@@ -219,7 +252,7 @@ function tree(g) {
   el(g, 'rect', { x: 226, y: 712, width: 7, height: 4, fill: G });
 
   // 镂空金片
-  [[150,300,0],[244,262,1],[128,420,2],[262,398,3],[214,506,4],[170,226,1],[96,512,0],[296,500,2]].forEach(([x, y, k]) => {
+  ORNAMENTS.forEach(([x, y, k]) => {
     el(g, 'line', { x1: x, y1: y-14, x2: x, y2: y-5, stroke: GL, 'stroke-width': .5, opacity: .8 });
     const r = 4.2 + (k % 2) * .8;
     el(g, 'circle', { cx: x, cy: y, r, fill: G });
@@ -297,17 +330,14 @@ function windowEdge(g) {
   el(g, 'line', { x1: 37.5, y1: 744, x2: 352.5, y2: 744, stroke: INK, 'stroke-width': 5 });
 }
 
-function bow(g) {
-  const f = { fill: VERM, stroke: GL, 'stroke-width': 1 };
-  el(g, 'path', { d: 'M195,58 C181,36 152,30 149,47 C147,60 170,66 195,58 Z', ...f });
-  el(g, 'path', { d: 'M193,57 C178,46 162,43 157,48', fill: 'none', stroke: '#7a2618', 'stroke-width': 1 });
-  el(g, 'path', { d: 'M195,58 C206,33 236,28 240,44 C243,58 219,65 195,58 Z', ...f });
-  el(g, 'path', { d: 'M197,56 C209,44 226,40 233,45', fill: 'none', stroke: '#7a2618', 'stroke-width': 1 });
-  el(g, 'path', { d: 'M191,62 C186,78 176,92 166,110 L174,107 L172,118 C182,98 190,80 196,64 Z', ...f });
-  el(g, 'path', { d: 'M199,62 C206,74 210,86 220,98 L212,98 L218,108 C206,94 199,80 194,64 Z', ...f });
-  el(g, 'path', { d: 'M188,52 C193,49 198,49 203,52 L201,65 C197,67 193,67 190,65 Z', fill: '#a0361f', stroke: GL, 'stroke-width': 1 });
-}
-
+/** NOËL 字样的笔画（终章也用） */
+export const PLAQUE_STROKES = [
+  ['M146,806 L146,773 L165,804 L165,775', 3.1],
+  ['M165,775 l2.5,-2.5', 1.6],
+  ['M184,780 Q184,773 191,773 Q198,773 198,780 L198,799 Q198,806 191,806 Q184,806 184,799 Z', 3.1],
+  ['M227,773 L212,773 L212,806 L227,806 M212,789 L223,789', 3.1],
+  ['M238,773 L238,806 L252,806 q4,0 4,-4 q0,-3 -3,-3', 3.1],
+];
 function plaque(g) {
   el(g, 'rect', { x: 118, y: 760, width: 154, height: 58, fill: INK });
   el(g, 'rect', { x: 122, y: 764, width: 146, height: 50, fill: 'none', stroke: GD, 'stroke-width': 1 });
@@ -350,7 +380,7 @@ export function build(kind, pxW, pxH, view = { x: 0, y: 0, w: W, h: H }) {
   if (kind === 'reveal') revealed(el(win, 'g', {}));
   garland(el(svg, 'g', {}));
   windowEdge(el(svg, 'g', {}));
-  bow(el(svg, 'g', {}));
+  // 蝴蝶结会被解开，画在动态层（overlay.js），不在静态画面里
   plaque(el(svg, 'g', {}));
   return new XMLSerializer().serializeToString(svg);
 }
