@@ -24,3 +24,5 @@ html, body {
 
 .scene3d { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
 #dbg { z-index: 10; }
+#stage { z-index: 1; }
+#endmark { position: fixed; left: 50%; bottom: 9vh; width: 46vw; max-width: 260px; transform: translateX(-50%); z-index: 5; pointer-events: none; filter: drop-shadow(0 0 6px rgba(227,199,124,.55)); }

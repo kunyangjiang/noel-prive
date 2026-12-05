@@ -102,10 +102,12 @@ export function createFinale(stage, audio) {
   }
 
   /** snapshot：一张和画面同尺寸的画布（门上的画） */
-  function open(snapshot) {
+  let figure = true;
+  function open(snapshot, opts = {}) {
+    figure = opts.figure !== false;
     [L, Rt].forEach(({ c }) => c.getContext('2d').drawImage(snapshot, 0, 0, c.width, c.height));
     build();
-    cv.style.display = 'block'; doors.style.display = 'block';
+    cv.style.display = figure ? 'block' : 'none'; doors.style.display = 'block';
     active = true; t0 = performance.now() / 1000;
     audio.open();
   }
@@ -124,6 +126,7 @@ export function createFinale(stage, audio) {
     Rt.d.style.transform = `rotateY(${ang}deg)`;
     L.sh.style.opacity = Rt.sh.style.opacity = (p * .7).toFixed(3);
     if (p >= 1 && doors.style.opacity !== '0') { doors.style.transition = 'opacity 1.6s'; doors.style.opacity = '0'; }
+    if (!figure) return;
 
     // 门后的夜
     const W = cv.width, H = cv.height;

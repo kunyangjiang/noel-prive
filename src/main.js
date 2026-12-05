@@ -2,7 +2,7 @@
 // 第二乐章（传光：蜡烛 → 金带上的火星 → 草编星连锁；星坠 → 花环）
 // 第三乐章（顶星 → 光沿树干倾泻 → 解开蝴蝶结 → 画框两扇门打开 → 光点重组成八芒星 → 自由模式）
 import { W, H } from './art/palette.js';
-import { build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, STAR, bandOf } from './art/scene.js';
+import { PLAQUE_STROKES, build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, STAR, bandOf } from './art/scene.js';
 import { createCompositor } from './gl/compositor.js';
 import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint, createBow, createStarGlow } from './art/overlay.js';
 import { createFinale } from './finale.js';
@@ -197,10 +197,27 @@ function lightDrop(d, i) {
 /* ---------- 第三乐章 ---------- */
 const star = { on: false, level: 0 };
 const bow = { ready: false, untying: false, u: 0, pull: 0, drag: null };
-let opening = false;
+let opening = false, icePromise = null;
+
+// 结尾：NOËL 一笔一笔写出来
+function showEnd() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '136 760 118 56'); svg.id = 'endmark';
+  PLAQUE_STROKES.forEach(([d, w], i) => {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', '#e3c77c'); p.setAttribute('stroke-width', w * .7);
+    p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+    p.style.strokeDasharray = 200; p.style.strokeDashoffset = 200;
+    p.style.transition = `stroke-dashoffset 1.6s ease ${(.4 + i * .35).toFixed(2)}s`;
+    svg.appendChild(p);
+  });
+  document.body.appendChild(svg);
+  requestAnimationFrame(() => requestAnimationFrame(() => svg.querySelectorAll('path').forEach(p => p.style.strokeDashoffset = 0)));
+}
 
 function lightStar() {
   star.on = true; idle = 0;
+  icePromise = import('./scenes/ice.js');                // 提前加载冰原（three.js 较大）
   audio.wick(1.3); audio.swell();
   kindle.paint(STAR.x, STAR.y, 60, .6);
   // 光从星沿树干往下倾泻，每经过一层，那一层的中心亮一下
@@ -234,8 +251,15 @@ async function openDoors() {
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
   try { const img = new Image(); img.src = url; await img.decode(); sctx.drawImage(img, 0, 0); } catch (e) {}
   URL.revokeObjectURL(url);
-  finale.open(snap);
+  // 门后是冰原：真 3D 的世界在画框后面等着
+  const { createIce } = await (icePromise || import('./scenes/ice.js'));
+  const ice = createIce(document.body, audio, { intro: true, onDone: () => showEnd() });
+  ice.canvas.style.zIndex = '0';
+  if (q.has('autoiii')) setTimeout(() => { const id = setInterval(() => { ice.advance(.008); if (ice.progress >= 1) clearInterval(id); }, 50); }, 4000);
+  stage.style.zIndex = '1'; stage.style.pointerEvents = 'none';
+  finale.open(snap, { figure: false });
   canvas.style.display = 'none'; over.style.display = 'none';
+  setTimeout(() => { stage.style.display = 'none'; }, 4600);
 }
 
 /* ---------- 调试捷径 ---------- */

@@ -238,7 +238,7 @@ function mountains(seed) {
 }
 
 /* ---------- 场景 ---------- */
-export function createIce(host, audio, { onDone } = {}) {
+export function createIce(host, audio, { onDone, intro = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   const dpr = Math.min(devicePixelRatio || 1, 2);
   renderer.setPixelRatio(dpr);
@@ -374,7 +374,7 @@ export function createIce(host, audio, { onDone } = {}) {
   el.addEventListener('pointercancel', onUp);
   el.style.touchAction = 'none';
 
-  let t0 = performance.now(), raf = 0, orbit = .3, fps = { n: 0, acc: 0, val: 0 };
+  let t0 = performance.now(), raf = 0, orbit = .3, born = performance.now() / 1000, fps = { n: 0, acc: 0, val: 0 };
   function frame(ms) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(.05, (ms - t0) / 1000); t0 = ms;
@@ -397,7 +397,9 @@ export function createIce(host, audio, { onDone } = {}) {
     // 镜头：缓慢绕树，完成后慢慢升高、退远
     orbit += dt * (.05 + (done ? .03 : 0));
     const lift = done ? Math.min(1, (t - doneT) / 8) : 0;
-    const dist = camera.userData.dist + lift * 4;
+    // 开场：从远处推近（门刚打开时）
+    const ip = intro ? Math.min(1, (t - born) / 6) : 1, ie = 1 - Math.pow(1 - ip, 3);
+    const dist = camera.userData.dist + lift * 4 + (1 - ie) * 16;
     camera.position.set(Math.sin(orbit) * dist, 2.4 + lift * 3.5, Math.cos(orbit) * dist);
     camera.lookAt(0, 4.6 + lift * .8, 0);
     U.uCam.value.copy(camera.position);
@@ -407,6 +409,7 @@ export function createIce(host, audio, { onDone } = {}) {
   raf = requestAnimationFrame(frame);
 
   return {
+    canvas: renderer.domElement,
     get fps() { return fps.val; },
     get progress() { return rib; },
     /** 调试：直接推进光带 */
