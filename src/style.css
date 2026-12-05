@@ -1,0 +1,12 @@
+html, body {
+  margin: 0; height: 100%; background: #05080b; overflow: hidden;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); touch-action: none; }
+#gl, #over { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#over { pointer-events: none; overflow: visible; }
+#dbg {
+  position: fixed; left: 6px; top: 6px; font: 11px/1.3 ui-monospace, monospace;
+  color: #e3c77c; background: rgba(0,0,0,.55); padding: 3px 6px; pointer-events: none; z-index: 9;
+}

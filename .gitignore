@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+Thumbs.db
+*.log
+.env*
+.claude/settings.local.json
+
+# 研究资料含第三方图片（版权各异），只留在本地，不进仓库
+research/
