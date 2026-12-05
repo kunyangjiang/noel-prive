@@ -7,6 +7,7 @@ import { createCompositor } from './gl/compositor.js';
 import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint, createBow, createStarGlow } from './art/overlay.js';
 import { createFinale } from './finale.js';
 import { createKindle } from './kindle.js';
+import { makeFrost, FROST_RECT } from './frost.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
 
@@ -24,6 +25,8 @@ addEventListener('unhandledrejection', e => { lastError = String(e.reason && (e.
 const comp = createCompositor(canvas);
 if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no webgl'); }
 const kindle = createKindle(comp);
+comp.setLayer(4, makeFrost());
+comp.setFrostRect(FROST_RECT.x, FROST_RECT.y, FROST_RECT.w, FROST_RECT.h);
 const audio = createAudio();
 const haptics = createHaptics();
 const finale = createFinale(stage, audio);
@@ -67,9 +70,9 @@ async function layout() {
   rasterKey = key;
   const my = ++layoutToken;
   const t0 = performance.now();
-  const [b, r, m] = await Promise.all([rasterize('base', pw, ph), rasterize('reveal', pw, ph), rasterize('mask', pw, ph)]);
+  const [b, r, m, gl] = await Promise.all(['base', 'reveal', 'mask', 'glass'].map(kd => rasterize(kd, pw, ph)));
   if (my !== layoutToken) return;
-  comp.setLayer(0, b); comp.setLayer(1, r); comp.setLayer(2, m);
+  comp.setLayer(0, b); comp.setLayer(1, r); comp.setLayer(2, m); comp.setLayer(5, gl);
   rasterMs = performance.now() - t0;
   ready = true;
 }
@@ -108,7 +111,7 @@ const straws = STRAWS.map(([x, y, A]) => ({ x, y, A, on: false, level: 0, phase:
 const drops = DROPS.map(d => ({ ...d, on: false, level: 0, phase: Math.random() * 10 }));
 const sparks = [];
 const timers = [];
-let amb = 0.30, frameAmb = 0.20;
+let amb = 0.30, frameAmb = 0.20, meltAll = 0;
 let idle = 0, noteStep = 0, now = 0;
 let garlandMeet = 0;       // 两边的光在蝴蝶结下汇合的次数
 let movementII = false;    // 第二乐章是否完成
@@ -336,6 +339,10 @@ function frame(ms) {
     drops.forEach((d, i) => { if (!d.on && Math.hypot(d.x - lantern.x, d.sy - lantern.y) < 26) lightDrop(d, i); });
     if (movementII && !star.on && Math.hypot(STAR.x - lantern.x, STAR.y + 4 - lantern.y) < 30) lightStar();
   }
+  // 霜：灯笼的热把近处的霜慢慢化开（停得越久化得越大）；蜡烛也会化一小圈
+  if (lantern.lit > .5) kindle.melt(lantern.x, lantern.y - 4, 62, dt * .55);
+  for (const c of candles) if (c.level > .5 && c.melt < 1) { c.melt = (c.melt || 0) + dt / 3; kindle.melt(c.x, c.y - c.h - 6, 34, dt * .5); }
+  if (star.on) meltAll = Math.min(1, meltAll + dt / 7);
   if (star.on) star.level = Math.min(1, star.level + dt / 1.4);
   if (bow.untying) bow.u = Math.min(1, bow.u + dt / 1.3);
   if (!bow.drag) bow.pull *= Math.exp(-dt * 8);
@@ -392,7 +399,7 @@ function frame(ms) {
   sparks.filter(s => s.d < s.path.len).slice(0, 8 - lights.length).forEach(s => lights.push([s.x, s.y, 48, .55]));
 
   kindle.flush();
-  if (ready) comp.draw({ view, lights, amb, frameAmb, time: t });
+  if (ready) comp.draw({ view, lights, amb, frameAmb, time: t, meltAll: ease(meltAll) });
   lanternView.update({ x: lantern.x, y: lantern.y, swing: lantern.swing, lit: ease(lantern.lit), flick: lf, hint: .5 + .5 * Math.sin(t * 2.2) });
   candles.forEach((c, i) => flameViews[i].update(ease(c.level), flick(t, c.phase)));
   straws.forEach((s, i) => strawViews[i].update(ease(s.level), t, s.phase));

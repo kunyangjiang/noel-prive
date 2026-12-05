@@ -211,10 +211,43 @@ function frame(g, v) {
   });
 }
 
+/* ---------- 窗外：月、远山、从树两侧露出来的小镇 ---------- */
+export const MOON = { x: 78, y: 300, r: 10 };
+const moonPath = ({ x, y, r }) => `M${x + r * .3},${y - r * .95} A${r},${r} 0 1 0 ${x + r * .3},${y + r * .95} A${r * .78},${r * .78} 0 1 1 ${x + r * .3},${y - r * .95} Z`;
+// 房子：[左, 宽, 墙顶, 屋脊, 屋顶形] —— 手定，只在树的两侧边缘露出来
+const HOUSES = [
+  [40, 16, 486, 474, 'gable'], [55, 12, 492, 483, 'gable'], [44, 9, 470, 404, 'spire'],
+  [324, 14, 490, 479, 'gable'], [337, 13, 482, 470, 'gable'], [313, 10, 498, 490, 'flat'],
+];
+// 亮着的窗：[x, y]（自发光）
+const VILLAGE_WINDOWS = [[45, 490], [51, 494], [59, 497], [47, 478], [328, 494], [334, 497], [341, 487], [316, 503]];
+const HILL = 'M40,505 C80,494 120,500 160,496 C210,492 260,500 300,495 C320,492 340,497 350,494 L350,622 L40,622 Z';
+
+function outside(g) {
+  // 远山与雪地
+  el(g, 'path', { d: HILL, fill: '#0e1c26' });
+  el(g, 'path', { d: 'M40,505 C80,494 120,500 160,496 C210,492 260,500 300,495 C320,492 340,497 350,494', fill: 'none', stroke: '#6f8090', 'stroke-width': .7, opacity: .5 });
+  // 房子（剪影 + 屋顶积雪的一笔）
+  HOUSES.forEach(([x, w, top, peak, kind]) => {
+    const r = x + w, base = 505;
+    let d;
+    if (kind === 'spire') d = `M${x},${base} L${x},${top} L${x + w / 2},${peak} L${r},${top} L${r},${base} Z`;
+    else if (kind === 'flat') d = `M${x},${base} L${x},${top} L${r},${top} L${r},${base} Z`;
+    else d = `M${x},${base} L${x},${top} L${x + w / 2},${peak} L${r},${top} L${r},${base} Z`;
+    el(g, 'path', { d, fill: '#081118' });
+    const snow = kind === 'flat' ? `M${x},${top} L${r},${top}` : `M${x - .5},${top + .5} L${x + w / 2},${peak} L${r + .5},${top + .5}`;
+    el(g, 'path', { d: snow, fill: 'none', stroke: '#c9d2da', 'stroke-width': 1, opacity: .55, 'stroke-linejoin': 'round' });
+  });
+  VILLAGE_WINDOWS.forEach(([x, y]) => el(g, 'rect', { x: x - 1.1, y: y - 1.4, width: 2.2, height: 2.8, fill: '#f0b860' }));
+  // 月：细的一弯
+  el(g, 'path', { d: moonPath(MOON), fill: '#efe3bf' });
+}
+
 function sky(g) {
   STARS.small.forEach(([x, y, r, o]) => el(g, 'circle', { cx: x, cy: y, r, fill: '#cdbf95', opacity: o }));
   STARS.mid.forEach(([x, y]) => el(g, 'circle', { cx: x, cy: y, r: 1.15, fill: GL, opacity: .85 }));
   STARS.big.forEach(([x, y], i) => el(g, 'path', { d: star4(x, y, 4.6 + (i % 2) * 1.2, 1), fill: GL }));
+  outside(g);
 }
 
 function floor(g) {
@@ -359,6 +392,21 @@ function maskArt(svg, v) {
   STARS.small.forEach(([x, y, r, o]) => el(st, 'circle', { cx: x, cy: y, r: r + .3, fill: `rgb(255,${Math.round(255 * o)},0)` }));
   STARS.mid.forEach(([x, y]) => el(st, 'circle', { cx: x, cy: y, r: 1.6, fill: '#ff0' }));
   STARS.big.forEach(([x, y], i) => el(st, 'path', { d: star4(x, y, 5.4 + (i % 2) * 1.2, 1.4), fill: '#ff0' }));
+  // 月与小镇亮窗也自己发光
+  el(st, 'path', { d: moonPath({ ...MOON, r: MOON.r + .8 }), fill: '#ff0' });
+  VILLAGE_WINDOWS.forEach(([x, y]) => el(st, 'rect', { x: x - 1.6, y: y - 1.9, width: 3.2, height: 3.8, fill: '#ff0' }));
+}
+
+/** 玻璃：窗里"能看到窗外"的部分（白），被树、地面、花环挡住的地方是黑 */
+function glassArt(svg, v) {
+  el(svg, 'rect', { x: v.x, y: v.y, width: v.w, height: v.h, fill: '#000' });
+  el(svg, 'path', { d: WINDOW_PATH, fill: '#fff' });
+  const occl = el(svg, 'g', { class: 'occ', 'clip-path': 'url(#win)' });
+  el(svg, 'style', {}).textContent = '.occ *:not([fill=none]){fill:#000 !important}.occ *{stroke:#000 !important}';
+  floor(el(occl, 'g', {}));
+  tree(el(occl, 'g', {}));
+  garland(el(svg, 'g', { class: 'occ' }));
+  windowEdge(el(svg, 'g', { class: 'occ' }));
 }
 
 /** 生成一张 SVG 字符串，按 px 尺寸输出（栅格化时清晰） */
@@ -370,6 +418,7 @@ export function build(kind, pxW, pxH, view = { x: 0, y: 0, w: W, h: H }) {
   svg.setAttribute('height', pxH);
   defs(svg);
   if (kind === 'mask') { maskArt(svg, view); return new XMLSerializer().serializeToString(svg); }
+  if (kind === 'glass') { glassArt(svg, view); return new XMLSerializer().serializeToString(svg); }
 
   frame(el(svg, 'g', {}), view);
   const win = el(svg, 'g', { 'clip-path': 'url(#win)' });

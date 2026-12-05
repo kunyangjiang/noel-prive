@@ -11,14 +11,29 @@ void main(){ vUv = vec2(aPos.x*.5+.5, .5-aPos.y*.5); gl_Position = vec4(aPos,0.,
 const FS = `
 precision mediump float;
 varying vec2 vUv;
-uniform sampler2D uBase, uReveal, uMask, uKindle;
+uniform sampler2D uBase, uReveal, uMask, uKindle, uFrost, uGlass;
 uniform vec4 uKRect;             // 余光图覆盖的设计坐标区域：x, y, w, h
+uniform vec4 uFRect;             // 霜花图覆盖的区域
+uniform float uMeltAll;          // 整扇窗一起化开（顶星亮后）
 uniform vec4 uView;              // 可见区域（设计坐标）：x, y, w, h
 uniform vec4 uL[${MAX_LIGHTS}];  // x, y, 半径, 强度（设计坐标）
 uniform int uN;
 uniform float uAmb, uFrameAmb, uTime;
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+
+// 一层雪：格子里随机放一片，往下飘、左右轻晃；只有一部分格子有雪
+float snow(vec2 p, float cell, float speed, float size, float t, float seed){
+  vec2 q = p / cell;
+  q.y -= t * speed / cell;
+  q.x += sin(q.y * 0.9 + seed) * 0.35 + t * 0.06;
+  vec2 c = floor(q);
+  vec2 f = fract(q) - 0.5;
+  float h = hash(c + seed);
+  vec2 o = vec2(hash(c + seed + 3.1), hash(c + seed + 7.3)) - 0.5;
+  float d = length(f - o * 0.6);
+  return step(0.62, h) * smoothstep(size, size * 0.25, d) * (0.55 + 0.45 * fract(h * 7.0));
+}
 
 void main(){
   vec2 p = uView.xy + vUv * uView.zw;
@@ -66,6 +81,29 @@ void main(){
   float tw = 0.82 + 0.18 * sin(uTime * 1.3 + hash(floor(p / 7.0)) * 6.283);
   col = mix(col, base * tw, clamp(m.g * 0.85, 0.0, 1.0) * (1.0 - k));
 
+  // 玻璃：窗外的雪，再盖一层霜
+  float glass = texture2D(uGlass, vUv).r;
+  if (glass > 0.01) {
+    float sn = snow(p, 26.0, 16.0, 0.10, uTime, 1.7) * 0.9
+             + snow(p, 15.0, 10.0, 0.10, uTime, 5.3) * 0.6
+             + snow(p, 9.0, 6.0, 0.12, uTime, 9.1) * 0.35;
+    vec3 snowCol = vec3(0.80, 0.86, 0.95) * (0.45 + uAmb * 0.9) + warm * k * 0.5;
+    col = mix(col, snowCol, clamp(sn, 0.0, 1.0) * glass * 0.75);
+
+    vec2 fuv = (p - uFRect.xy) / uFRect.zw;
+    float inF = step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
+    vec4 fr = texture2D(uFrost, fuv);
+    float melt = clamp(texture2D(uKindle, kuv).g * inK + uMeltAll, 0.0, 1.0);
+    float cover = 1.0 - smoothstep(0.25, 0.85, melt);
+    float a = fr.a * glass * inF * cover;
+    // 暗处的霜是冷的、发灰；被火照到时透出暖光
+    vec3 frostCol = fr.rgb * (ambWin * 1.15 + warm * k * 0.9);
+    col = mix(col, frostCol, a);
+    // 化开的边缘：一圈湿亮
+    float edge = smoothstep(0.12, 0.35, melt) * (1.0 - smoothstep(0.35, 0.7, melt));
+    col += warm * k * edge * fr.a * glass * inF * 0.35 * (1.0 - uMeltAll);
+  }
+
   // 颗粒：固定，不闪
   col += (hash(gl_FragCoord.xy) - 0.5) * 0.035;
   gl_FragColor = vec4(col, 1.0);
@@ -96,11 +134,12 @@ export function createCompositor(canvas) {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   const U = {};
-  ['uBase','uReveal','uMask','uKindle','uKRect','uView','uL','uN','uAmb','uFrameAmb','uTime'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+  ['uBase','uReveal','uMask','uKindle','uFrost','uGlass','uKRect','uFRect','uMeltAll','uView','uL','uN','uAmb','uFrameAmb','uTime'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
   gl.uniform1i(U.uBase, 0); gl.uniform1i(U.uReveal, 1); gl.uniform1i(U.uMask, 2); gl.uniform1i(U.uKindle, 3);
-  gl.uniform4f(U.uKRect, 0, 0, 1, 1);
+  gl.uniform1i(U.uFrost, 4); gl.uniform1i(U.uGlass, 5);
+  gl.uniform4f(U.uKRect, 0, 0, 1, 1); gl.uniform4f(U.uFRect, 0, 0, 1, 1); gl.uniform1f(U.uMeltAll, 0);
 
-  const tex = [0, 1, 2, 3].map(unit => {
+  const tex = [0, 1, 2, 3, 4, 5].map(unit => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -123,7 +162,9 @@ export function createCompositor(canvas) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     },
     setKindleRect(x, y, w, h) { gl.uniform4f(U.uKRect, x, y, w, h); },
-    draw({ view, lights, amb, frameAmb, time }) {
+    setFrostRect(x, y, w, h) { gl.uniform4f(U.uFRect, x, y, w, h); },
+    draw({ view, lights, amb, frameAmb, time, meltAll = 0 }) {
+      gl.uniform1f(U.uMeltAll, meltAll);
       gl.viewport(0, 0, canvas.width, canvas.height);
       const n = Math.min(lights.length, MAX_LIGHTS);
       lightArr.fill(0);
