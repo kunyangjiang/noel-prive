@@ -5,7 +5,8 @@
 //   光束被树冠挡住时，光斑就没有了（所以树脚下永远照不到）。
 //   冰下冻着光点；冰化开，光点浮起来悬着；拖动太阳时能看到它们的路线；松手 → 朝太阳直线飞，碰到还暗着的枝就把它点亮。
 //   没碰到的会落回冰里，不会浪费。
-// 目标：点亮树冠最下面靠近树干的几处（只有让光点从侧面、贴着地飘进树冠底下才碰得到）；
+// 目标：点亮树冠最下面靠近树干的两处（光只在太阳那一侧浮起，要把太阳换到另一侧的地平线，光才会横穿树底）；
+//       光一路穿过，沿途的枝全部点亮——一次想通、一两次放飞就够，不靠重复。
 //       树从里面亮起来以后，它自己的热会化开树根下的冰——最后一颗光（你灯笼的火）从那里升上树顶。
 // 其他枝点亮哪些、先点哪边，由你决定（树的样子每次不同）。
 import { W, H, clamp, dist, approach, glow, poly, circle, segPoly, drawLantern, drawDeer } from './kit.js';
@@ -18,7 +19,7 @@ function makeNodes() {
   const n = [];
   TIERS.forEach(([a, b, w], ti) => {
     [-1, -.5, .5, 1].forEach(f => n.push({ x: TRUNK + f * w * .92, y: b - 3 - (1 - Math.abs(f)) * 6, lit: 0, inner: false, tier: ti }));
-    if (ti >= 3) [-1, 1].forEach(f => n.push({ x: TRUNK + f * 15, y: b - 4, lit: 0, inner: true, tier: ti }));
+    if (ti === 4) [-1, 1].forEach(f => n.push({ x: TRUNK + f * 15, y: b - 4, lit: 0, inner: true, tier: ti }));
     n.push({ x: TRUNK + (ti % 2 ? -1 : 1) * w * .3, y: (a + b) / 2 + 6, lit: 0, inner: false, tier: ti });
   });
   return n;
@@ -57,15 +58,16 @@ export function level5({ audio, log, done }) {
     log.attempt('松手，放飞 ' + ready.length + ' 颗光');
     audio.silk && audio.silk();
   }
-  // 从 (x,y) 朝太阳直线飞，会先碰到哪一枝（还暗着的）；返回 [终点x, 终点y, 碰到的枝或 null]
+  // 从 (x,y) 朝太阳直线飞，一路会点亮哪些枝；返回 [终点x, 终点y, 沿途的暗枝[]]
   function trace(x, y) {
     const [px, py] = aimPos(), dx = px - x, dy = py - y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+    const hits = new Set();
     for (let s = 0; s < 700; s += 3) {
       const qx = x + ux * s, qy = y + uy * s;
-      for (const n of nodes) if (!n.lit && Math.hypot(n.x - qx, n.y - qy) < HIT) return [n.x, n.y, n];
-      if (Math.hypot(qx - DC.x, qy - DC.y) > DR - 6 || qx < 2 || qx > W - 2) return [qx, qy, null];
+      for (const n of nodes) if (!n.lit && Math.hypot(n.x - qx, n.y - qy) < HIT) hits.add(n);
+      if (Math.hypot(qx - DC.x, qy - DC.y) > DR - 6 || qx < 2 || qx > W - 2) return [qx, qy, [...hits]];
     }
-    return [x, y, null];
+    return [x, y, [...hits]];
   }
 
   function update(dt, t) {
@@ -82,7 +84,7 @@ export function level5({ audio, log, done }) {
     if (!blocked && phase === 'play') {
       for (let k = 0; k < heat.length; k++) {
         const x = k * 4 + 2, d = Math.abs(x - sx);
-        if (d < 12) { heat[k] += dt * 1.1 * (1 - d / 12); if (heat[k] >= 1 && !open[k]) { open[k] = 1; once('hole-' + (k >> 3), '冰化开一个洞'); audio.step(.25); } }
+        if (d < 22) { heat[k] += dt * 1.4 * (1 - d / 22); if (heat[k] >= 1 && !open[k]) { open[k] = 1; once('hole-' + (k >> 3), '冰化开一个洞'); audio.step(.25); } }
       }
     }
     // 冰洞里的光点浮起来
@@ -97,10 +99,10 @@ export function level5({ audio, log, done }) {
       if (f.st === 'rise') { f.y = Math.max(HOVER, f.y - 34 * dt); if (f.y <= HOVER) f.st = 'hover'; return true; }
       if (f.st === 'hover') return true;
       f.x += f.vx * dt; f.y += f.vy * dt;
+      // 光一路穿过去，沿途经过的枝全部点亮（试玩后改：原来一颗光只点一枝，反复操作很无聊）
       for (const n of nodes) if (!n.lit && Math.hypot(n.x - f.x, n.y - f.y) < HIT) {
         n.lit = .01; audio.pluck((n.tier + 2) % 7, .45);
-        log.state(n.inner ? '点亮了树冠深处的一枝' : '点亮了一枝');
-        return false;
+        log.state(n.inner ? '点亮了树根旁最低的一枝' : '点亮了一枝');
       }
       // 碰到穹顶：落回冰里，变回冰下的光点（落在光斑够得着的地方）
       const out = Math.hypot(f.x - DC.x, f.y - DC.y) > DR - 6 || f.x < 2 || f.x > W - 2;
@@ -118,7 +120,7 @@ export function level5({ audio, log, done }) {
       if (rootT > 2.2 && !flame) { flame = { y: ICE + 6 }; log.state('树根下的冰化开，最后一颗光升起'); audio.ignite(); }
       if (flame) {
         flame.y -= dt * 80;
-        nodes.forEach(n => { if (!n.lit && n.y > flame.y - 4 && Math.abs(n.x - TRUNK) < 60) n.lit = .01; });
+        nodes.forEach(n => { if (!n.lit && n.y > flame.y - 4) n.lit = .01; });     // 光沿树干升上去，整棵树一层层亮起来
         if (flame.y < 322) { phase = 'star'; log.state('顶星亮了'); audio.wick(1.3); audio.swell(); }
       }
     }
@@ -180,9 +182,11 @@ export function level5({ audio, log, done }) {
       const a = dragging ? .75 : .3 + .15 * Math.sin(t * 2.5);
       g.save(); g.setLineDash([3, 5]); g.lineWidth = 1.2;
       hov.forEach(f => {
-        const [qx, qy, n] = trace(f.x, f.y);
+        const [qx, qy, hits] = trace(f.x, f.y);
         g.strokeStyle = `rgba(255,225,160,${a})`; g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(qx, qy); g.stroke();
-        if (n) { g.setLineDash([]); g.strokeStyle = `rgba(255,235,180,${a + .2})`; g.beginPath(); g.arc(n.x, n.y, 7 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2); g.stroke(); g.setLineDash([3, 5]); }
+        g.setLineDash([]); g.strokeStyle = `rgba(255,235,180,${a + .2})`;
+        hits.forEach(n => { g.beginPath(); g.arc(n.x, n.y, 7 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2); g.stroke(); });
+        g.setLineDash([3, 5]);
       });
       g.restore();
     }
@@ -193,9 +197,9 @@ export function level5({ audio, log, done }) {
   }
 
   const dbg = { aim(a) { angT = a; }, get nodes() { return nodes; }, get phase() { return phase; }, get embers() { return embers.length; }, get floats() { return floats.length; }, get hovering() { return floats.filter(f => f.st === 'hover').length; },
-    preview(a) { const k = angT; angT = a; const r = floats.filter(f => f.st === 'hover').map(f => { const h = trace(f.x, f.y)[2]; return [Math.round(f.x), h ? [Math.round(h.x), Math.round(h.y), h.inner] : null]; }); angT = k; return r; } };
+    preview(a) { const k = angT; angT = a; const r = floats.filter(f => f.st === 'hover').map(f => [Math.round(f.x), trace(f.x, f.y)[2].map(h => [Math.round(h.x), Math.round(h.y), h.inner])]); angT = k; return r; } };
   function tips() {
-    return ['拖动手指移动太阳。光斑停在冰面上会融冰，冻住的光点会浮起来、悬着等你。', '按住拖动时，虚线是每颗光的路线，小圈是它会点亮的枝。瞄好了就松手，光会朝太阳飞过去。', '目标是树干旁边最低的四处。光会先撞上路线上还暗着的枝；先把外面的点亮，光就能穿过去。把太阳压到另一侧很低的地方，光会贴着冰面横着飞进树底下。'];
+    return ['拖动手指移动太阳。光斑停在冰面上会融冰，冻住的光点会浮起来、悬着等你。', '按住拖动时，虚线是光的路线，小圈是它一路会点亮的枝。松手，光就朝太阳飞过去。目标是树干两旁最低的那两处。', '光点总是在太阳那一侧浮起来。放出来以后，把太阳拖到另一侧、贴近地平线，光会贴着冰面横穿树底。'];
   }
   return { dbg, update, draw, down, move, up, hint, tips, get operable() { return cut <= 0 && intro <= .4; } };
 }
