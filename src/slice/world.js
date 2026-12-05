@@ -74,11 +74,16 @@ export function buildLantern() {
     uniforms: { uTime: { value: 0 }, uWarm: { value: 1 }, uLit: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(0.0,0.0,0.0,1.0); mv.xy += position.xy; gl_Position = projectionMatrix * mv; }',
     fragmentShader: `uniform float uTime, uWarm, uLit; varying vec2 vUv;
-      void main(){ vec2 p = vUv - vec2(.5,.32); p.x += sin(uTime * 9.0 + p.y * 8.0) * .03 * p.y;
-        float r = length(p * vec2(1.0, .55 - p.y * .6));
-        float a = smoothstep(.22, .0, r);
-        vec3 c = mix(vec3(1.0,.55,.15), vec3(1.0,.95,.75), smoothstep(.12,.0,r));
-        c = mix(vec3(.75,.85,1.0) * (.6 + .4 * smoothstep(.12,.0,r)), c, uWarm * .6 + .4);
+      void main(){ vec2 p = vUv - vec2(.5,.3);
+        p.x += sin(uTime * 9.0 + p.y * 8.0) * .04 * max(p.y, 0.0);            // 只有上半截在颤
+        // 水滴形：下半是圆，上半越往上越窄，在片子里面就收到零（不会被片子的边切出直边）
+        float wd = p.y < 0.0 ? .2 : mix(.2, .015, smoothstep(0.0, .5, p.y));
+        float ht = p.y < 0.0 ? .2 : .5;
+        float r = length(vec2(p.x / wd, p.y / ht));
+        float a = smoothstep(1.0, .25, r);
+        a *= smoothstep(0.0, .1, vUv.x) * smoothstep(1.0, .9, vUv.x) * smoothstep(0.0, .06, vUv.y) * smoothstep(1.0, .88, vUv.y); // 保险：四边都淡出
+        vec3 c = mix(vec3(1.0,.55,.15), vec3(1.0,.95,.75), smoothstep(.6,.0,r));
+        c = mix(vec3(.75,.85,1.0) * (.6 + .4 * smoothstep(.6,.0,r)), c, uWarm * .6 + .4);
         gl_FragColor = vec4(c * a * 1.6 * uLit, a * uLit); }`,
   }));
   flame.position.y = -.01; g.add(flame);
