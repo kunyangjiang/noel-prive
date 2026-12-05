@@ -6,6 +6,7 @@ import { build, CANDLES, LANTERN_HOME, STRAWS, DROPS, GARLAND, STAR, bandOf } fr
 import { createCompositor } from './gl/compositor.js';
 import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint, createBow, createStarGlow } from './art/overlay.js';
 import { createFinale } from './finale.js';
+import { creatureLayer, createBird, createCat } from './art/creatures.js';
 import { createKindle } from './kindle.js';
 import { makeFrost, FROST_RECT } from './frost.js';
 import { createAudio } from './audio.js';
@@ -117,6 +118,9 @@ let garlandMeet = 0;       // 两边的光在蝴蝶结下汇合的次数
 let movementII = false;    // 第二乐章是否完成
 const later = (sec, fn) => timers.push({ at: now + sec, fn });
 
+const critters = creatureLayer(over);
+const bird = createBird(critters, audio);
+const cat = createCat(critters, audio);
 const lanternView = createLantern(over);
 const flameViews = createCandleFlames(over, candles);
 const strawViews = createTwinkles(over, straws.map(s => [s.x, s.y, s.A * 1.15]));
@@ -397,6 +401,16 @@ function frame(ms) {
   if (star.level > 0) lights.push([STAR.x, STAR.y, 270, .95 * ease(star.level) * (.95 + .05 * flick(t, 7))]);
   candles.forEach(c => { if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]); });
   sparks.filter(s => s.d < s.path.len).slice(0, 8 - lights.length).forEach(s => lights.push([s.x, s.y, 48, .55]));
+
+  // 动态层里的小动物：明暗跟画面里同一处的光量一致（与着色器同一个公式）
+  const lightAt = (x, y) => {
+    let L = 0;
+    for (const l of lights) { const s = Math.max(0, 1 - Math.hypot(x - l[0], y - l[1]) / l[2]); L += l[3] * Math.pow(s, 1.7); }
+    L += kindle.at(x, y) * .75;
+    return 1 - Math.exp(-L * 2.2);
+  };
+  bird.update(dt, t, lantern, lightAt(bird.x(), bird.y() - 6));
+  cat.update(dt, t, lantern, lightAt(302, 695));
 
   kindle.flush();
   if (ready) comp.draw({ view, lights, amb, frameAmb, time: t, meltAll: ease(meltAll) });

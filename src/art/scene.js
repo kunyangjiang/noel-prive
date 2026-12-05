@@ -143,8 +143,12 @@ export function lightPoints() {
   return P;
 }
 
-/* ---------- 藏在枝上的小鸟：只在光里看得见 ---------- */
-const BIRD = (() => { const [x, y] = findBough(5, -1).b.top[6]; return { x, y: y + .6 }; })();
+/* ---------- 藏在枝上的小鸟：只在光里看得见，被照到会醒、会跳到别的枝上 ---------- */
+// 栖点：[层, 左右, 枝上第几个点]；第一个是它睡觉的地方。避开蜡烛
+export const BIRD_PERCHES = [[5,-1,6],[4,1,6],[7,-1,8],[6,1,5],[9,1,8],[2,-1,6],[8,-1,4]].map(([t, s, i]) => {
+  const [x, y] = findBough(t, s).b.top[i];
+  return { x, y: y + .6, s };
+});
 
 /* ---------- 手绘单元：一小枝冷杉 ---------- */
 const NEEDLES = [[3,5.2,-52],[6,5.8,-48],[9,5.6,-46],[12,4.9,-44],[15,3.8,-40],[3.6,4.6,48],[6.8,5.2,46],[10,4.8,44],[13.2,3.9,40],[16.4,2.8,36]];
@@ -335,12 +339,6 @@ function revealed(g) {
     const r = a * Math.PI / 180, rr = R + (i % 4 ? 4.5 : -4);
     el(g, 'circle', { cx: cx + Math.cos(r) * rr, cy: cy + Math.sin(r) * rr, r: 1.35, fill: i % 4 ? VERM : GL });
   }
-  // 小鸟：一笔金色剪影，面朝主干
-  const bg = el(g, 'g', { transform: `translate(${BIRD.x},${BIRD.y}) scale(1.15)` });
-  el(bg, 'path', { d: 'M4,-9 C2,-11.5 -1.5,-11 -3,-8.5 C-6,-7.5 -9,-5 -12,-2 L-9.5,-2.5 C-7,-1 -3,0 0,-1.5 C3,-3 4.5,-5.5 4.8,-7.2 L7.5,-7.8 Z', fill: G, stroke: GL, 'stroke-width': .5, 'stroke-linejoin': 'round' });
-  el(bg, 'path', { d: 'M-5.5,-6 C-3.5,-4 -.5,-3.6 1.4,-4.4', fill: 'none', stroke: GD, 'stroke-width': .7 });
-  el(bg, 'circle', { cx: 2.2, cy: -8.4, r: .65, fill: INK });
-  el(bg, 'path', { d: 'M-1.2,-1.2 L-1.6,1.4 M.6,-1.4 L.6,1.4', stroke: GD, 'stroke-width': .6 });
 }
 
 function garland(g) {

@@ -136,7 +136,60 @@ export function createAudio(opts = {}) {
     return g;
   }
 
+  // 翅膀：几下很短的带通噪声，扑得越来越轻
+  function flutter(t, n, vel) {
+    let tc = t;
+    for (let i = 0; i < n; i++) {
+      tc += .03 + Math.random() * .025;
+      const c = noiseSrc();
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.value = 900 + Math.random() * 900; bp.Q.value = .9;
+      const g = ctx.createGain();
+      const peak = .05 * vel * (1 - i / (n + 1));
+      g.gain.setValueAtTime(0, tc);
+      g.gain.linearRampToValueAtTime(peak, tc + .006);
+      g.gain.exponentialRampToValueAtTime(.00005, tc + .05);
+      c.connect(bp); bp.connect(g); g.connect(master);
+      c.start(tc, Math.random() * 1.5); c.stop(tc + .07);
+    }
+  }
+  // 呼噜：褐噪声低通，被一个约 24Hz 的颤动调制，再随呼吸一进一出；起止都慢慢淡
+  let purrNode = null;
+  function purrStart() {
+    if (purrNode) { purrNode.env.gain.cancelScheduledValues(ctx.currentTime); purrNode.env.gain.setTargetAtTime(1, ctx.currentTime, .4); return; }
+    const t = ctx.currentTime;
+    const src = brownSrc(); src.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = .7;
+    const rattle = ctx.createGain(); rattle.gain.value = .5;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 23 + Math.random() * 3;
+    const lg = ctx.createGain(); lg.gain.value = .5;
+    lfo.connect(lg); lg.connect(rattle.gain);
+    const breath = ctx.createGain(); breath.gain.value = .55;          // 吸气轻、呼气重
+    const bl = ctx.createOscillator(); bl.frequency.value = .42;
+    const bg = ctx.createGain(); bg.gain.value = .45;
+    bl.connect(bg); bg.connect(breath.gain);
+    const env = ctx.createGain(); env.gain.value = 0;
+    env.gain.setTargetAtTime(1, t, .5);
+    const out = ctx.createGain(); out.gain.value = .22;
+    src.connect(lp); lp.connect(rattle); rattle.connect(breath); breath.connect(env); env.connect(out); out.connect(master);
+    src.start(t, Math.random()); lfo.start(t); bl.start(t);
+    purrNode = { env, stop: tt => { src.stop(tt); lfo.stop(tt); bl.stop(tt); } };
+  }
+  function purrStop() {
+    if (!purrNode) return;
+    const t = ctx.currentTime, p = purrNode;
+    p.env.gain.cancelScheduledValues(t);
+    p.env.gain.setTargetAtTime(0, t, .35);
+    p.stop(t + 2.2);
+    purrNode = null;
+  }
+
   return {
+    /** 小鸟起飞 */
+    wings(vel = 1) { if (!ctx) return; flutter(ctx.currentTime, 4 + (Math.random() * 3 | 0), vel); },
+    /** 小鸟醒来：一下很轻的抖羽 */
+    ruffle() { if (!ctx) return; flutter(ctx.currentTime, 2, .45); },
+    purr(on) { if (!ctx) return; on ? purrStart() : purrStop(); },
     get state() {
       if (!ctx) return '未启动';
       const s = navigator.audioSession ? `/session=${navigator.audioSession.type}` : '/无session';

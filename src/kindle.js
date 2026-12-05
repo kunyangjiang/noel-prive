@@ -8,7 +8,7 @@ const CAP = 0.62;                                // 余光上限：再亮就会�
 export function createKindle(comp) {
   const c = document.createElement('canvas');
   c.width = Math.round(RECT.w * RES); c.height = Math.round(RECT.h * RES);
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
   comp.setKindleRect(RECT.x, RECT.y, RECT.w, RECT.h);
   comp.setLayer(3, c);
@@ -42,6 +42,12 @@ export function createKindle(comp) {
   }
   return {
     paint, melt,
+    /** 某一点的余光（0..1），给动态层里的东西算明暗 */
+    at(x, y) {
+      const px = Math.round((x - RECT.x) * RES), py = Math.round((y - RECT.y) * RES);
+      if (px < 0 || py < 0 || px >= c.width || py >= c.height) return 0;
+      return ctx.getImageData(px, py, 1, 1).data[0] / 255;
+    },
     flush() { if (dirty) { comp.setLayer(3, c); dirty = false; } },
   };
 }
