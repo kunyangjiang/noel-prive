@@ -1,7 +1,8 @@
 // 声音：全部用 Web Audio 现场合成，不需要任何音频文件或授权。
 // 铃：每点亮一样东西响一声（D 大调五声音阶，随进度往上走）。
 // 底音：三层持续的和声，随点亮的进度一层层加进来。
-const SCALE = [587.33, 659.26, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98, 1760.0];
+// 拨音只用 D 大三和弦内的音（D F# A），中音区，不刺耳
+const FELT = [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66];
 
 // 0.5 秒无声 WAV（8kHz 单声道），用作 iOS 旧系统的会话保持
 function silentWav() {
@@ -16,7 +17,87 @@ function silentWav() {
 }
 
 export function createAudio() {
-  let ctx = null, master, verb, layers = [], keepAlive = null;
+  let ctx = null, master, verb, layers = [], keepAlive = null, noise = null;
+  // 一段 2 秒的白噪声，所有"气声"共用，从随机位置开始播
+  function noiseSrc() {
+    if (!noise) {
+      const n = ctx.sampleRate * 2;
+      noise = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const s = ctx.createBufferSource(); s.buffer = noise;
+    return s;
+  }
+  // 褐噪声（白噪声积分）：低沉、厚，用来做"闷的一下"，比正弦自然得多
+  let brown = null;
+  function brownSrc() {
+    if (!brown) {
+      const n = ctx.sampleRate * 2;
+      brown = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = brown.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < n; i++) { last = (last + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    }
+    const s = ctx.createBufferSource(); s.buffer = brown;
+    return s;
+  }
+  // 一口气：带通噪声，中心频率先往上冲（火苗立起），再落回来
+  function puff(t, { f0, f1, f2, peak, attack, dur, wet }) {
+    const src = noiseSrc();
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .7;
+    bp.frequency.setValueAtTime(f0, t);
+    bp.frequency.exponentialRampToValueAtTime(f1, t + attack + .08);
+    bp.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5000;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + attack);
+    g.gain.setTargetAtTime(0, t + attack, dur / 4);
+    const w = ctx.createGain(); w.gain.value = wet;
+    src.connect(bp); bp.connect(lp); lp.connect(g); g.connect(master); g.connect(w); w.connect(verb);
+    src.start(t, Math.random()); src.stop(t + dur + .3);
+  }
+  // 闷的一下：褐噪声低通，与手机马达那一下对齐
+  function thump(t, peak, dur) {
+    const src = brownSrc();
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220; lp.Q.value = .5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + .012);
+    g.gain.setTargetAtTime(0, t + .012, dur / 4);
+    src.connect(lp); lp.connect(g); g.connect(master);
+    src.start(t, Math.random()); src.stop(t + dur + .2);
+  }
+  // 噼啪：几粒极短的高频噪声，时间和响度都随机
+  function crackles(t, n, span, vel) {
+    for (let i = 0; i < n; i++) {
+      const tc = t + Math.pow(Math.random(), 1.6) * span;   // 前密后疏
+      const c = noiseSrc();
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200 + Math.random() * 2600;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0, tc);
+      cg.gain.linearRampToValueAtTime((.02 + Math.random() * .035) * vel, tc + .001);
+      cg.gain.exponentialRampToValueAtTime(.0001, tc + .006 + Math.random() * .012);
+      c.connect(hp); hp.connect(cg); cg.connect(master);
+      c.start(tc, Math.random()); c.stop(tc + .03);
+    }
+  }
+  // 燃烧声：很轻、很宽的嘶声，带一点不规则的起伏，慢慢退去
+  function hiss(t, level, dur) {
+    const src = noiseSrc(); src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = .4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(level, t + .25);
+    g.gain.setTargetAtTime(0, t + .4, dur / 3);
+    const lfo = ctx.createOscillator(), lg = ctx.createGain();
+    lfo.frequency.value = 5 + Math.random() * 3; lg.gain.value = level * .45;
+    lfo.connect(lg); lg.connect(g.gain);
+    src.connect(bp); bp.connect(g); g.connect(master);
+    src.start(t, Math.random()); lfo.start(t);
+    src.stop(t + dur + 1); lfo.stop(t + dur + 1);
+  }
 
   function impulse(sec) {
     const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -95,38 +176,69 @@ export function createAudio() {
       layers.forEach((g, i) => g.gain.setTargetAtTime(Math.max(0, Math.min(1, x - i)) * vols[i], ctx.currentTime, 2.5));
     },
 
-    /** 一声铃；step 为音阶序号 */
-    bell(step, vel = 1, delay = 0) {
+    /**
+     * 烛芯被点着：不是"叮"，是火的声音。
+     * 一口短促的气（火苗咬住烛芯）+ 几粒极细的噼啪 + 一下几乎只能感觉到的低频（和震动同步）。
+     */
+    wick(vel = 1, delay = 0) {
       if (!ctx) return;
-      const f = SCALE[Math.max(0, Math.min(SCALE.length - 1, step))];
       const t = ctx.currentTime + delay;
-      [[1, 1, 2.6], [2.0, .32, 1.4], [3.01, .14, .8], [4.16, .07, .45]].forEach(([m, a, d]) => {
-        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * m;
+      puff(t, { f0: 600, f1: 2000, f2: 1100, peak: .07 * vel, attack: .02, dur: .45, wet: .5 });
+      thump(t, .16 * vel, .3);
+      crackles(t + .03, 3 + Math.floor(Math.random() * 3), .3, vel);
+      hiss(t + .05, .004 * vel, 1.4);
+    },
+
+    /**
+     * 柔和的拨音：像隔着毛毡敲的钢琴弦。只用和弦内的音，滤掉高泛音，音量放低，
+     * 用在草编星这类小东西上，跟底音融在一起而不是跳出来。
+     */
+    pluck(step, vel = 1, delay = 0) {
+      if (!ctx) return;
+      const f = FELT[Math.max(0, Math.min(FELT.length - 1, step))];
+      const t = ctx.currentTime + delay;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .3;
+      lp.frequency.setValueAtTime(f * 3.2, t); lp.frequency.exponentialRampToValueAtTime(f * 1.2, t + .6);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.05 * vel, t + .012);
+      g.gain.exponentialRampToValueAtTime(.0001, t + 1.8);
+      [['triangle', 1, 0], ['sine', 2, 3], ['sine', 1, -4]].forEach(([type, m, det]) => {
+        const o = ctx.createOscillator(); o.type = type; o.frequency.value = f * m; o.detune.value = det;
+        o.connect(lp); o.start(t); o.stop(t + 1.9);
+      });
+      lp.connect(g); g.connect(master); g.connect(verb);
+    },
+
+    /** 和声慢慢涌起再退下（花环在蝴蝶结下汇合时） */
+    swell() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      [293.66, 369.99, 440.0, 587.33, 739.99].forEach((f, i) => {
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(a * .11 * vel, t + .006);
-        g.gain.exponentialRampToValueAtTime(.0001, t + d);
-        o.connect(g); g.connect(master); g.connect(verb);
-        o.start(t); o.stop(t + d + .05);
+        g.gain.linearRampToValueAtTime(.022, t + .9 + i * .12);
+        g.gain.exponentialRampToValueAtTime(.0001, t + 5.5);
+        [-5, 5].forEach(det => {
+          const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.detune.value = det;
+          o.connect(lp); o.start(t); o.stop(t + 5.6);
+        });
+        lp.connect(g); g.connect(master); g.connect(verb);
       });
     },
 
-    /** 点火：一口气 + 一声低音 */
+    /**
+     * 灯笼点火：只用噪声，不用任何纯音。
+     * 灯芯"噗"地吸进一口气 → 闷闷的一下 → 火苗立起时的噼啪 → 稳定后很轻的燃烧声慢慢退去。
+     */
     ignite() {
       if (!ctx) return;
-      const t = ctx.currentTime, n = ctx.sampleRate * .9;
-      const b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
-      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource(); src.buffer = b;
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
-      bp.frequency.setValueAtTime(260, t); bp.frequency.exponentialRampToValueAtTime(1400, t + .5);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .08); g.gain.exponentialRampToValueAtTime(.0001, t + .85);
-      src.connect(bp); bp.connect(g); g.connect(master); g.connect(verb); src.start(t);
-      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 146.83;
-      const og = ctx.createGain();
-      og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(.12, t + .05); og.gain.exponentialRampToValueAtTime(.0001, t + 3);
-      o.connect(og); og.connect(master); og.connect(verb); o.start(t); o.stop(t + 3.1);
+      const t = ctx.currentTime;
+      puff(t, { f0: 320, f1: 2600, f2: 800, peak: .13, attack: .05, dur: 1.1, wet: .6 });
+      thump(t + .02, .3, .55);
+      crackles(t + .06, 5 + Math.floor(Math.random() * 3), .6, 1);
+      hiss(t + .15, .008, 2.8);
     },
   };
 }

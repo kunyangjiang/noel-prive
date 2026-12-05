@@ -5,6 +5,7 @@ import { createCompositor } from './gl/compositor.js';
 import { createLantern, createCandleFlames, createSparkPool, createTwinkles, createGlint } from './art/overlay.js';
 import { createKindle } from './kindle.js';
 import { createAudio } from './audio.js';
+import { createHaptics } from './haptics.js';
 
 const q = new URLSearchParams(location.search);
 const DEBUG = q.has('debug');
@@ -18,6 +19,7 @@ const comp = createCompositor(canvas);
 if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no webgl'); }
 const kindle = createKindle(comp);
 const audio = createAudio();
+const haptics = createHaptics();
 
 /* ---------- 尺寸与栅格化 ---------- */
 // 构图固定在 390×844 的设计坐标里；屏幕更宽或更高时，画框向外延展填满屏幕。
@@ -111,7 +113,8 @@ const dropViews = createTwinkles(over, drops.map(d => [d.x, d.sy, d.A * 1.2]));
 const sparkView = createSparkPool(over);
 const glint = createGlint(over);
 
-function ring(vel = 1) { audio.bell(noteStep % 9, vel); noteStep++; }
+// 小东西被点着：一点火声，加一个很轻的拨音，音高沿和弦慢慢往上走
+function ring(vel = 1) { audio.wick(.45 * vel); audio.pluck(noteStep % 7, .7 * vel, .04); noteStep++; }
 function progress() {
   const n = candles.filter(c => c.on).length + straws.filter(s => s.on).length + drops.filter(d => d.on).length;
   return n / (candles.length + straws.length + drops.length);
@@ -126,7 +129,8 @@ function launch(points, { speed = 140, onEnd } = {}) {
 }
 
 function lightCandle(c) {
-  c.on = true; touched(); ring(1);
+  c.on = true; touched();
+  audio.wick(1); haptics.kindle();
   kindle.paint(c.x, c.y - c.h, 30, .5);
   // 火从烛座出发，沿金带分两路：一路去枝梢，一路回主干
   const band = bandOf(c.tier, c.s);
@@ -152,7 +156,7 @@ function lightStraw(s) {
 }
 
 function lightDrop(d, i) {
-  d.on = true; touched(); ring(1.1);
+  d.on = true; touched(); ring(1.2);
   kindle.paint(d.x, d.sy, 26, .55);
   // 火沿着垂线爬上花环，再沿拱分两路：一路去蝴蝶结下（270°），一路去拱脚
   const up = [[d.x, d.sy], [d.x, d.y]];
@@ -160,7 +164,7 @@ function lightDrop(d, i) {
   launch(up, { speed: 90, onEnd: () => {
     launch(toTop, { speed: 120, onEnd: () => {
       garlandMeet++;
-      if (garlandMeet === 2) { audio.bell(4, 1.1); audio.bell(6, .8, .12); audio.bell(8, .6, .26); kindle.paint(195, 80, 40, .6); }
+      if (garlandMeet === 2) { audio.swell(); kindle.paint(195, 80, 40, .6); }
     } });
     launch(toFoot, { speed: 120 });
   } });
@@ -190,7 +194,7 @@ stage.addEventListener('pointerdown', e => {
   const [x, y] = toDesign(e);
   const near = Math.hypot(x - lantern.x, y - lantern.y) < 44;
   if (!lantern.on) {
-    if (near) { lantern.on = true; audio.ignite(); audio.setLevel(1); idle = 0; }
+    if (near) { lantern.on = true; audio.ignite(); haptics.light(); audio.setLevel(1); idle = 0; }
     return;
   }
   // 手指会挡住灯笼：触屏时让灯笼挂在手指上方
@@ -307,7 +311,7 @@ function frame(ms) {
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);
     if (fpsAcc > .5) {
-      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''} · 声音 ${audio.state}`;
+      dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 最慢 ${(worst * 1000).toFixed(0)}ms · 栅格 ${rasterMs.toFixed(0)}ms · ${canvas.width}×${canvas.height} · 光 ${lights.length} · 火星 ${sparks.length} · 进度 ${(progress() * 100).toFixed(0)}%${movementII ? ' · II 完成' : ''} · 声音 ${audio.state} · 震动 ${haptics.mode}`;
       fpsAcc = 0; fpsN = 0; worst = 0;
     }
   }
