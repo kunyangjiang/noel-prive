@@ -1,6 +1,8 @@
 // 入口：?scene=ice 直接进冰原（调试用），否则从窗前开始
 const q = new URLSearchParams(location.search);
-if (q.has('slice')) {
+if (q.has('puppet')) {
+  import('./slice/puppet.js').then(m => m.startPuppet());
+} else if (q.has('slice')) {
   import('./slice/main.js').then(m => m.startSlice());
 } else if (q.has('gb')) {
   import('./greybox/main.js').then(m => m.startGreybox());

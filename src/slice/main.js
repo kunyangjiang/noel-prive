@@ -422,7 +422,7 @@ export function startSlice() {
   window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, renderer, advance, realtime, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
 }
 
-function injectCss() {
+export function injectCss() {
   if (document.getElementById('sl-css')) return;
   const s = document.createElement('style'); s.id = 'sl-css';
   s.textContent = `
