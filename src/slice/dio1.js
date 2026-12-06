@@ -20,11 +20,49 @@ function grain() {
   for (let i = 0; i < d.length; i += 4) { const v = 214 + Math.random() * 41 - (Math.random() < .04 ? 40 : 0); d[i] = v; d[i + 1] = v * .985; d[i + 2] = v * .955; d[i + 3] = 255; }
   g.putImageData(img, 0, 0); return grainC;
 }
+// 纸的纤维：一张灰度的起伏图（长短不一的纤维 + 细颗粒 + 少量压痕），做 bumpMap，灯斜照时纸面才有纹理
+let fiberT = null;
+function fiberTex() {
+  if (fiberT) return fiberT;
+  const N = 512, c = canvasOf(N, N), g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, N, N);
+  const img = g.getImageData(0, 0, N, N), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const v = 128 + (Math.random() - .5) * 34; d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(img, 0, 0);
+  for (let k = 0; k < 2600; k++) {                 // 纤维：短弯线，亮暗都有，绕边重复画以便平铺
+    const x = Math.random() * N, y = Math.random() * N, L = 6 + Math.random() * 26, a = Math.random() * Math.PI, bend = (Math.random() - .5) * 8;
+    const v = Math.random() < .5 ? 170 + Math.random() * 60 : 60 + Math.random() * 40;
+    g.strokeStyle = `rgba(${v},${v},${v},${.25 + Math.random() * .35})`; g.lineWidth = .6 + Math.random() * 1.1;
+    for (const ox of [0, -N, N]) for (const oy of [0, -N, N]) {
+      g.beginPath(); g.moveTo(x + ox, y + oy);
+      g.quadraticCurveTo(x + ox + Math.cos(a) * L / 2 - Math.sin(a) * bend, y + oy + Math.sin(a) * L / 2 + Math.cos(a) * bend, x + ox + Math.cos(a) * L, y + oy + Math.sin(a) * L); g.stroke();
+    }
+  }
+  g.filter = 'blur(.6px)'; g.drawImage(c, 0, 0); g.filter = 'none';
+  fiberT = new THREE.CanvasTexture(c); fiberT.wrapS = fiberT.wrapT = THREE.RepeatWrapping; fiberT.colorSpace = THREE.NoColorSpace; fiberT.anisotropy = 8;
+  return fiberT;
+}
+// 纸的旧：大块的深浅不匀（印刷墨色不匀、受潮、褪色），相乘在颜色上
+let mottleC = null;
+function mottle() {
+  if (mottleC) return mottleC;
+  const N = 256, c = canvasOf(N, N), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
+  for (let k = 0; k < 90; k++) {
+    const x = Math.random() * N, y = Math.random() * N, r = 12 + Math.random() * 50, v = 205 + Math.random() * 50;
+    for (const ox of [0, -N, N]) for (const oy of [0, -N, N]) {
+      const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+      gr.addColorStop(0, `rgba(${v},${v * .97 | 0},${v * .9 | 0},.45)`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, 2 * r, 2 * r);
+    }
+  }
+  return (mottleC = c);
+}
 /**
  * 一张印刷纸板。bbox 用设计像素（y 向下），draw(g) 在设计坐标里画。
  * margin：裁切时留下的白边宽度（设计像素）；0 表示不留（整幅的布景）。
  */
-function card({ x0, y0, x1, y1, px = 4, margin = 1.3, draw, gold = true, grainA = .5, self = 0 }) {
+function card({ x0, y0, x1, y1, px = 4, margin = 1.3, draw, gold = true, grainA = .5, self = 0, mottleA = .55, warp = 0 }) {
   const m = margin + 1, w = (x1 - x0 + 2 * m) * px, h = (y1 - y0 + 2 * m) * px;
   const art = canvasOf(w, h), g = art.getContext('2d');
   g.scale(px, px); g.translate(-x0 + m, -y0 + m); g.lineJoin = 'round'; g.lineCap = 'round';
@@ -43,6 +81,8 @@ function card({ x0, y0, x1, y1, px = 4, margin = 1.3, draw, gold = true, grainA 
   // 印刷颗粒（相乘），再按原来的形状收回透明
   const keep = canvasOf(w, h); keep.getContext('2d').drawImage(out, 0, 0);
   o.globalCompositeOperation = 'multiply'; o.globalAlpha = grainA; o.fillStyle = o.createPattern(grain(), 'repeat'); o.fillRect(0, 0, w, h);
+  // 大块的深浅不匀：按设计坐标的尺度铺（一块约 60–200 设计像素），各张纸板错开
+  o.globalAlpha = mottleA; const mp = o.createPattern(mottle(), 'repeat'); mp.setTransform(new DOMMatrix().scale(px * 1.4).translate(x0 * 3.1, y0 * 1.7)); o.fillStyle = mp; o.fillRect(0, 0, w, h);
   o.globalAlpha = 1; o.globalCompositeOperation = 'destination-in'; o.drawImage(keep, 0, 0); o.globalCompositeOperation = 'source-over';
   const tex = new THREE.CanvasTexture(out); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   // 金色的地方是半金属、更亮滑：从颜色里挑出来做一张金属/粗糙度贴图（G = 粗糙度，B = 金属度）
@@ -57,7 +97,16 @@ function card({ x0, y0, x1, y1, px = 4, margin = 1.3, draw, gold = true, grainA 
   }
   const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: .5, roughness: 1, metalness: mr ? 1 : 0, roughnessMap: mr, metalnessMap: mr, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
   if (self) { mat.emissive = new THREE.Color(0xffe0c0); mat.emissiveMap = tex; mat.emissiveIntensity = self; }   // 台口在灯笼前面，灯照不到：当作被观众席的光照着
-  const geo = new THREE.PlaneGeometry(w / px * U, h / px * U);
+  // 纸的纤维起伏：纹理在世界里大约 0.3 米一块，纸板大小不同也一样细
+  const bump = fiberTex().clone(); bump.needsUpdate = true; bump.repeat.set(w / px * U / .3, h / px * U / .3); bump.offset.set(x0 * .013 % 1, y0 * .017 % 1);
+  mat.bumpMap = bump; mat.bumpScale = 4;
+  const seg = warp ? 16 : 1;
+  const geo = new THREE.PlaneGeometry(w / px * U, h / px * U, seg, seg);
+  if (warp) {                                     // 大张的纸不是绝对平的：中间微微鼓起，边上有一点起伏，灯一照就有明暗过渡
+    const pa = geo.attributes.position, W2 = w / px * U / 2, H2 = h / px * U / 2;
+    for (let i = 0; i < pa.count; i++) { const u = pa.getX(i) / W2, v = pa.getY(i) / H2; pa.setZ(i, warp * ((1 - u * u) * (1 - v * v) * .8 + .2 * Math.sin(u * 5.3 + v * 2.1))); }
+    geo.computeVertexNormals();
+  }
   geo.translate(((x0 + x1) / 2) * U, -((y0 + y1) / 2) * U, 0);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true; mesh.receiveShadow = true;
@@ -189,12 +238,17 @@ function fleur(g, x, y, s) {
 }
 function buildWall() {
   return card({
-    x0: -70, y0: 0, x1: 460, y1: 790, px: 2.4, margin: 0, gold: true, draw: g => {
+    x0: -70, y0: 0, x1: 460, y1: 790, px: 2.4, margin: 0, gold: true, warp: .018, draw: g => {
       // 墙纸：深青绿的底，金色的鸢尾纹（错位排）+ 细竖条
       g.fillStyle = '#183634'; g.fillRect(-70, 0, 530, 610);
       for (let x = -70; x < 460; x += 13) { g.fillStyle = 'rgba(10,30,28,.55)'; g.fillRect(x, 0, 4, 610); g.fillStyle = 'rgba(80,120,96,.12)'; g.fillRect(x + 6, 0, 1, 610); }
-      g.fillStyle = 'rgba(190,150,70,.55)';
-      for (let y = 18, r = 0; y < 600; y += 34, r++) for (let x = -64 + (r % 2) * 19; x < 460; x += 38) fleur(g, x, y, 1.15);
+      // 金色的鸢尾纹：两次套印（暗的一版偏一点），每朵的墨量不一样
+      let sd = 3; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+      for (let y = 18, r = 0; y < 600; y += 34, r++) for (let x = -64 + (r % 2) * 19; x < 460; x += 38) {
+        const ink = .35 + rr() * .3 - (y < 140 ? .1 : 0);
+        g.fillStyle = `rgba(110,78,30,${(ink * .7).toFixed(3)})`; fleur(g, x + .9, y + .6, 1.15);
+        g.fillStyle = `rgba(196,156,74,${ink.toFixed(3)})`; fleur(g, x + (rr() - .5) * .5, y + (rr() - .5) * .5, 1.15);
+      }
       g.fillStyle = 'rgba(190,150,70,.3)';
       for (let y = 35, r = 0; y < 600; y += 34, r++) for (let x = -45 + (r % 2) * 19; x < 460; x += 38) { g.beginPath(); g.arc(x, y, 1.2, 0, 7); g.fill(); }
       // 窗外框的阴影 + 窗框
@@ -217,6 +271,9 @@ function buildWall() {
         for (let k = 0; k < 9; k++) { g.strokeStyle = 'rgba(30,16,8,.35)'; g.lineWidth = .3; g.beginPath(); g.moveTo(x + 10 + k * 5.4, 630); g.bezierCurveTo(x + 12 + k * 5.4, 680, x + 8 + k * 5.4, 710, x + 10 + k * 5.4, 754); g.stroke(); }
       }
       g.fillStyle = lin(g, 0, 772, 0, 790, [[0, '#2a170b'], [.3, '#5a361d'], [1, '#1a0e06']]); g.fillRect(-70, 772, 530, 18);
+      // 墙纸上部褪色一点，护墙板上沿积了点灰
+      g.fillStyle = lin(g, 0, 0, 0, 260, [[0, 'rgba(200,190,160,.13)'], [1, 'rgba(200,190,160,0)']]); g.fillRect(-70, 0, 530, 260);
+      g.fillStyle = lin(g, 0, 560, 0, 600, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.28)']]); g.fillRect(-70, 560, 530, 40);
       // 窗下的墙暗一点（窗台的影子是真的，这里只是印刷的旧痕）
       g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(WIN.x0 - 20, WIN.y1 + 2, WIN.x1 - WIN.x0 + 40, 60);
     },
@@ -566,7 +623,7 @@ export function buildDio1() {
   // 灯笼：真的点光源（带影子），吊在一根细线上
   const lantern = buildLantern(); group.add(lantern.group);
   lantern.group.traverse(o => { if (o.isMesh) o.castShadow = false; });
-  const lamp = new THREE.PointLight(0xffb066, 0, 9, 1.4);
+  const lamp = new THREE.PointLight(0xffb066, 0, 9, 2.6);      // 衰减更快：灯笼近处亮成一团，角落暗下去
   lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.bias = -.004; lamp.shadow.normalBias = .01; lamp.shadow.camera.near = .05; lamp.shadow.camera.far = 9; lamp.shadow.radius = 3;
   lantern.light.intensity = 0; lantern.group.add(lamp); lamp.position.set(0, -.005, 0);
   const wire = new THREE.Mesh(new THREE.CylinderGeometry(.0025, .0025, 1, 4), new THREE.MeshBasicMaterial({ color: 0x2a2018 })); group.add(wire);
@@ -622,7 +679,7 @@ export function buildDio1() {
     // 灯
     lantern.group.position.set(X(L.x), Y(L.y), lampZ);
     const fl = 1 + Math.sin(t * 13) * .04 + Math.sin(t * 7.3) * .03;
-    lamp.intensity = lit * 4.2 * fl * room;
+    lamp.intensity = lit * 9 * fl * room;
     lantern.flame.material.uniforms.uTime.value = t; lantern.flame.material.uniforms.uLit.value = lit;
     lantern.halo.material.uniforms.uA.value = lit * .3;
     wire.position.set(X(L.x), (Y(L.y) + .25 + Y(-60)) / 2, lampZ); wire.scale.y = Y(-60) - (Y(L.y) + .25);
@@ -640,7 +697,7 @@ export function buildDio1() {
     rod.position.y = Y(138) - S.rodDip * 3 * U * .6;
     // 月光：窗帘拉开后进来
     moon.intensity = (.12 + 1.25 * (S.curtain || 0)) * room;
-    hemi.intensity = .8 * (.4 + .6 * room);
+    hemi.intensity = .2 * (.4 + .6 * room);
     // 猫
     const pose = C.mode === 'sleep' ? 'sleep' : C.run ? 'run' : 'sit';
     if (pose !== catPose) { Object.entries(cat.poses).forEach(([k, m]) => { m.visible = k === pose; }); catPose = pose; }
