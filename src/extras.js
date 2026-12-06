@@ -17,3 +17,9 @@ export function attachExtras(where, ctx) {
   }
   return box;
 }
+
+// 需要在场景开始前就拿到附加内容的地方（等它加载完）：没有就是 null
+export async function loadExtras(where, ctx) {
+  if (!load || !enabled()) return null;
+  try { const m = await load(); return (m.attach && m.attach(where, ctx)) || null; } catch { return null; }
+}

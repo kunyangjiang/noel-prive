@@ -150,6 +150,7 @@ const farView = (() => {
   return { update(a) { g.setAttribute('opacity', a.toFixed(3)); } };
 })();
 let farA = 0, away = null, paused = false, greeted = false;
+const curtain = { on: false, at: 0 }, CURTAIN_HOLD = 11;   // 结尾停多久（秒，从 Merry Christmas 开始写算起）谢幕才开始
 
 // 小东西被点着：一点火声，加一个很轻的拨音，音高沿和弦慢慢往上走
 function ring(vel = 1) { audio.wick(.45 * vel); audio.pluck(noteStep % 7, .7 * vel, .04); noteStep++; }
@@ -452,6 +453,14 @@ function frame(ms) {
       greeted = true;
       const r = stage.getBoundingClientRect();
       import('./art/greeting.js').then(m => m.showGreeting(document.body, { from: [r.left + (195 - view.x) / view.w * r.width, r.top + (240 - view.y) / view.h * r.height] }));
+    }
+    // 谢幕：Merry Christmas 写完、画面安静一会儿，镜头从这一屏往后退——它原来是纸剧场台上的布景
+    if (FLOW && greeted && !curtain.on && document.getElementById('greeting')) {
+      curtain.at = curtain.at || now;
+      if (now - curtain.at > CURTAIN_HOLD) {
+        curtain.on = true; audio.setLevel(.4);
+        import('./curtain/curtain.js').then(m => m.startCurtain({ drop: true, onEnd: () => audio.setLevel(3) })).catch(() => audio.setLevel(3));
+      }
     }
     if (DEBUG) { fpsAcc += dt; fpsN++; if (fpsAcc > .5) { dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 终章${finale.formed ? ' · 已成形' : ''} · 声音 ${audio.state}${lastError ? ' · 报错 ' + lastError : ''}`; fpsAcc = 0; fpsN = 0; } }
     return;
