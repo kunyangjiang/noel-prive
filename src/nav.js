@@ -5,7 +5,7 @@ import { load, previous, goTo } from './progress.js';
 export function mountNav() {
   const css = document.createElement('style');
   css.textContent = `
-  .nv-btn{position:fixed;z-index:60;top:calc(14px + env(safe-area-inset-top));left:56px;width:40px;height:40px;background:none;border:0;padding:0;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .8s}
+  .nv-btn{position:fixed;z-index:60;top:calc(14px + env(safe-area-inset-top));left:12px;width:40px;height:40px;background:none;border:0;padding:0;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .8s}
   .nv-btn.on{opacity:.5;pointer-events:auto}
   .nv-btn i{position:absolute;left:12px;width:16px;height:1.6px;background:#9aa3b0;border-radius:1px}
   .nv-btn i:nth-child(1){top:13px}.nv-btn i:nth-child(2){top:19px}.nv-btn i:nth-child(3){top:25px}

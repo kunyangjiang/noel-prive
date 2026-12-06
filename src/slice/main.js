@@ -540,7 +540,7 @@ export function injectCss() {
   .sl-ui button{pointer-events:auto;background:none;border:0;padding:0;cursor:pointer}
   .sl-reset,.sl-bulb,.sl-pt{position:absolute;top:calc(14px + env(safe-area-inset-top));width:40px;height:40px;opacity:0;transition:opacity .6s}
   .sl-ui.playing .sl-reset,.sl-ui.playing .sl-bulb,.sl-ui.playing .sl-pt{opacity:.55}
-  .sl-reset{left:12px}.sl-reset::before{content:"";position:absolute;inset:11px;border:1.6px solid #9aa3b0;border-radius:50%;border-top-color:transparent}
+  .sl-reset{left:56px}.sl-reset::before{content:"";position:absolute;inset:11px;border:1.6px solid #9aa3b0;border-radius:50%;border-top-color:transparent}
   .sl-bulb{right:12px}.sl-bulb::before{content:"";position:absolute;left:13px;top:8px;width:13px;height:16px;border:1.6px solid #9aa3b0;border-radius:50% 50% 40% 40%}
   .sl-bulb::after{content:"";position:absolute;left:16px;top:27px;width:8px;height:2px;background:#9aa3b0}
   .sl-bulb.glow{opacity:.95!important;filter:drop-shadow(0 0 6px #ffd98a)}.sl-bulb.glow::before{border-color:#ffd98a}.sl-bulb.glow::after{background:#ffd98a}

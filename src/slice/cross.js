@@ -12,6 +12,7 @@ import { buildDome, buildWindow, buildShaft, glassMaterial, tierGeometry, starGe
 import { createSfx } from './sfx.js';
 import { createDeer } from './deer.js';
 import { createLog, showSummary } from '../greybox/log.js';
+import { injectCss } from './main.js';
 
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 const V = a => new THREE.Vector3(a[0], a[1], a[2]);
@@ -365,14 +366,29 @@ export function startCross(opts = {}) {
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
 
   // ---------- 界面 ----------
-  const ui = document.createElement('div');
+  injectCss();
+  const ui = document.createElement('div'); ui.className = 'sl-ui';
   ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:15px/1.5 system-ui,sans-serif;color:#dfe6f2';
-  ui.innerHTML = `<div id="cx-start" style="position:absolute;bottom:16%;left:0;right:0;text-align:center;opacity:${opts.arrive ? 0 : .85};transition:opacity .8s">轻触</div>
+  ui.innerHTML = `<button class="sl-reset" aria-label="重来这一段"></button><button class="sl-bulb" aria-label="提示"></button><div class="sl-tip"></div>
+    <div id="cx-start" style="position:absolute;bottom:16%;left:0;right:0;text-align:center;opacity:${opts.arrive ? 0 : .85};transition:opacity .8s">轻触</div>
     <div id="cx-rings" style="position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .25s">${BAND.map((r, i) => `<i style="position:absolute;left:${-r}px;top:${-r}px;width:${2 * r}px;height:${2 * r}px;border-radius:50%;border:1px solid rgba(255,220,170,.35);box-sizing:border-box;transition:background .2s,border-color .2s"></i>`).join('')}</div>
     <div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1s">拖动玻璃外的灯</div>
-    ${PLAYTEST ? '<button id="cx-pt" style="position:absolute;top:12px;right:12px;pointer-events:auto;background:#2a3344;color:#fff;border:0;border-radius:4px;padding:6px 10px">≡</button>' : ''}`;
+    ${PLAYTEST ? '<button id="cx-pt" style="position:absolute;top:12px;right:56px;pointer-events:auto;background:#2a3344;color:#fff;border:0;border-radius:4px;padding:6px 10px">≡</button>' : ''}`;
   document.body.appendChild(ui);
   function hintOff() { ui.querySelector('#cx-hint').style.opacity = '0'; }
+  // 和前几关一样：左上「重来这一段」（把叠起来的那一摞推倒，雪还回去），右上「提示」由浅到深
+  const TIPS = [
+    '把灯拖到尖顶窗外再松手：两道光交叉的地方会结出玻璃。',
+    '拉住灯的时候，手指离窗越远，灯就离得越远，光越细，结出来的那一层越小。',
+    '结出来的会一层层叠起来，上面比下面宽就会倒。先结最大的一层，再结小的，最后用两扇星窗结一颗星。',
+  ];
+  const tipState = { n: 0, hold: 0 };
+  ui.querySelector('.sl-reset').onclick = () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); } };
+  ui.querySelector('.sl-bulb').onclick = () => {
+    if (tipState.hold > 0 && tipState.n >= TIPS.length) { tipState.hold = 0; return; }
+    tipState.n = Math.min(TIPS.length, tipState.n + 1); tipState.hold = 11; hintOff();
+    ui.querySelector('.sl-tip').textContent = TIPS[tipState.n - 1]; log.bulb(tipState.n, TIPS[tipState.n - 1]);
+  };
   if (PLAYTEST) ui.querySelector('#cx-pt').onclick = () => showSummary(log);
 
   function resize() {
@@ -397,6 +413,10 @@ export function startCross(opts = {}) {
     log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
     if (finT >= 0) finT += dt;
     modeT += dt;
+    tipState.hold = Math.max(0, tipState.hold - dt);
+    ui.querySelector('.sl-tip').classList.toggle('on', tipState.hold > 0 && finT < 0);
+    ui.classList.toggle('playing', mode === 'play' && finT < 0);
+    ui.querySelector('.sl-bulb').classList.toggle('glow', mode === 'play' && finT < 0 && modeT > 60 && tipState.n === 0);
     if (mode === 'intro') {
       if (!introFx.land && modeT > J_LAND) { introFx.land = 1; sfx.bump(); sfx.step(.35); }
       if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; }
