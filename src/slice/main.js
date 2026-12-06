@@ -1,5 +1,5 @@
 // 垂直切片入口：?slice（可加 &seg=1..4 直接进某段；&playtest 显示试玩记录）
-// 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头穿过玻璃，飞向冰湖上的树。
+// 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头退出球外，灯笼沿窗台走向彩色玻璃钟罩（第 5 关）。
 import * as THREE from 'three';
 import { X, Y, dx, dy, clamp, approach, C } from './geom.js';
 import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, FLOOR_Y, SILL_Y } from './world.js';
@@ -164,6 +164,7 @@ export function startSlice(opts = {}) {
     return out;
   }
   const shotTmp = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const OUT_POS = new THREE.Vector3(1.4, .7, 7.2), OUT_LOOK = new THREE.Vector3(.2, -.55, -.6);   // 第 4 关结尾：退到房间里看窗台
   function introShot(t, out) {
     const L0 = new THREE.Vector3(X(lampPos.x), Y(lampPos.y), 0);
     const k1 = { pos: L0.clone().add(new THREE.Vector3(.08, .02, .6)), look: L0.clone() };
@@ -281,7 +282,8 @@ export function startSlice(opts = {}) {
   //   2.6–4.2   落定的雪下面，毛毡的树、小屋、鹿一个接一个鼓起来（像被压扁的毛毡回弹）
   function beginTransition(next) {
     const wool = SEGS[segI].kind === 3 && SEGS[next].kind === 4;
-    trans = { t: 0, next, swapped: false, kind: wool ? 'wool' : 'flurry', T: wool ? 4.4 : 3.3, puffs: 0 };
+    // 第 4 关内部（落雪换一段）放慢到 6 秒：镜头先跟着鹿，再升到球顶往下看雪落满，最后落到新一段的起点
+    trans = { t: 0, next, swapped: false, kind: wool ? 'wool' : 'flurry', T: wool ? 4.4 : 6.0, puffs: 0, from: gameShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), deerX: lg ? X(lg.deer.x) : 0, stirred: 0 };
     mode = 'trans'; log.finish(); log.save(); sfx.swell();
   }
   // ---------- 交给第 5 关（同一个页面里接着走，声音和试玩记录也接着用） ----------
@@ -293,7 +295,7 @@ export function startSlice(opts = {}) {
     [room.scene, interior.scene, glassScene].forEach(sc => sc.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }));
     renderer.dispose();
     log.save();
-    import('./glass.js').then(m => m.startGlass({ arrive: true, sfx, log, flash: flashEl }));
+    import('./cross.js').then(m => m.startCross({ arrive: true, sfx, log, flash: flashEl }));
   }
   function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); }
 
@@ -397,19 +399,16 @@ export function startSlice(opts = {}) {
     if (trans) {
       trans.t += dt;
       if (trans.t > .3 && trans.t < .4) interior.stirFlakes(3);
+      if (trans.kind === 'flurry' && trans.next >= 0 && trans.t > 2.0 && !trans.stirred) { trans.stirred = 1; interior.stirFlakes(2.6); }   // 换段那一刻雪最密
+      if (!trans.swapped && lg) trans.deerX = X(lg.deer.x);
       if (trans.kind === 'wool') woolTransition(trans, dt);
-      if (!trans.swapped && trans.t > (trans.kind === 'wool' ? 1.5 : 1.7)) {
-        trans.swapped = true;
-        if (trans.next >= 0) startSeg(trans.next);
-        else { interior.inner.remove(dio.group); dio.dispose(); dio = null; interior.inner.add(finale.group); }
-      }
+      if (!trans.swapped && trans.next >= 0 && trans.t > (trans.kind === 'wool' ? 1.5 : 3.0)) { trans.swapped = true; startSeg(trans.next); }
       if (trans.next >= 0 && trans.t > trans.T) { if (trans.kind === 'wool') endWool(); trans = null; mode = 'play'; }
-      // 结尾：球的玻璃变成彩色玻璃；镜头钻进去时，一层深蓝的光盖住画面，交给第 5 关
+      // 结尾：雪景球还是透明的；镜头退到房间里，灯笼沿窗台往右走（那边是第 5 关的钟罩），画面暗下去，交给第 5 关
       if (trans && trans.next < 0) {
-        shell.glass.material.uniforms.uLead.value = ease((trans.t - 1.2) / 3.6);
-        if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;background:#141c46;opacity:0;pointer-events:none;z-index:5'; document.body.appendChild(flashEl); }
-        flashEl.style.opacity = String(ease((trans.t - 5.0) / 1.3));
-        if (trans.t > 6.5) { trans = null; handOff(); return; }
+        if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;background:#07090f;opacity:0;pointer-events:none;z-index:5'; document.body.appendChild(flashEl); }
+        flashEl.style.opacity = String(ease((trans.t - 4.6) / 1.2));
+        if (trans.t > 6.0) { trans = null; handOff(); return; }
       }
     }
 
@@ -427,12 +426,23 @@ export function startSlice(opts = {}) {
         const u = Math.sin(Math.min(1, trans.t / trans.T) * Math.PI), yaw = u * .42;
         const L = shotTmp.look, d = shotTmp.pos.clone().sub(L); d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.multiplyScalar(1 - u * .3);
         shotTmp.pos.copy(L).add(d); shotTmp.pos.y -= u * .25; shotTmp.look.y -= u * .15;
-      } else if (trans && trans.next >= 0) { const u = Math.sin(Math.min(1, trans.t / 3.3) * Math.PI); const yaw = u * .85; const L = shotTmp.look, d = shotTmp.pos.clone().sub(L); d.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); d.multiplyScalar(1 - u * .25); shotTmp.pos.copy(L).add(d); }
+      } else if (trans && trans.next >= 0) {
+        // 0–1.8 s 跟着鹿走出画面那一边；1.8–4.2 s 升到球顶往下看，雪落满、换段；4.2–6 s 落到新一段的起点
+        const t = trans.t, D = trans.deerX;
+        const follow = { look: new THREE.Vector3(D, FLOOR_Y + .1, 0), pos: new THREE.Vector3(D * .9, FLOOR_Y + .45, 1.55) };
+        const top = { look: new THREE.Vector3(0, FLOOR_Y, 0), pos: new THREE.Vector3(0, 2.9, .45) };
+        const g = { pos: shotTmp.pos.clone(), look: shotTmp.look.clone() };
+        if (t < 1.8) { const u = ease(t / 1.6); shotTmp.pos.lerpVectors(trans.from.pos, follow.pos, u); shotTmp.look.lerpVectors(trans.from.look, follow.look, u); }
+        else if (t < 4.2) { const u = ease((t - 1.8) / 2.2); shotTmp.pos.lerpVectors(follow.pos, top.pos, u); shotTmp.look.lerpVectors(follow.look, top.look, u); }
+        else { const u = ease((t - 4.2) / 1.7); shotTmp.pos.lerpVectors(top.pos, g.pos, u); shotTmp.look.lerpVectors(top.look, g.look, u); }
+      }
       if (mode === 'outro' || mode === 'end') {
+        // 退出球外，看见窗台；再顺着灯笼往右看
         const tt = trans ? trans.t : 9;
-        const u = ease((tt - 2.2) / 4.2);
-        const inside = new THREE.Vector3(.12, -.12, .8), lookIn = new THREE.Vector3(0, -.14, -.34);
-        gameShot(shotTmp); shotTmp.pos.lerp(inside, u); shotTmp.look.lerp(lookIn, u);
+        const u1 = ease((tt - .8) / 2.6), u2 = ease((tt - 2.6) / 3.0);
+        gameShot(shotTmp);
+        shotTmp.pos.lerp(OUT_POS, u1); shotTmp.look.lerp(OUT_LOOK, u1);
+        shotTmp.pos.x += 1.4 * u2; shotTmp.look.x += 1.9 * u2; shotTmp.look.y -= .3 * u2;
       }
       if (!cam.frozenAt || mode !== 'play') { cam.pos.x = approach(cam.pos.x, shotTmp.pos.x, 2.2, dt); cam.pos.y = approach(cam.pos.y, shotTmp.pos.y, 2.2, dt); cam.pos.z = approach(cam.pos.z, shotTmp.pos.z, 2.2, dt); cam.look.x = approach(cam.look.x, shotTmp.look.x, 2.6, dt); cam.look.y = approach(cam.look.y, shotTmp.look.y, 2.6, dt); cam.look.z = approach(cam.look.z, shotTmp.look.z, 2.6, dt); }
     }
@@ -441,6 +451,7 @@ export function startSlice(opts = {}) {
     // ---- 灯笼与日月 ----
     const L = lg.L;
     lantern.group.position.set(X(L.x), Y(L.y), 0);
+    if (mode === 'outro' && trans) { const u = ease((trans.t - 2.2) / 3.2); lantern.group.position.lerp(new THREE.Vector3(2.6, SILL_Y + .4, .35), u); }
     const T = lg.W ? lg.W.T : lg.S.T, sky = (lg.W ? lg.W.sky : lg.S.sky) || { dir: [0, -1], up: true, d: 258 };
     const lit = mode !== 'start';
     lantern.flame.material.uniforms.uTime.value = t; lantern.flame.material.uniforms.uLit.value = lit ? 1 : 0;
