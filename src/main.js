@@ -12,7 +12,6 @@ import { createKindle } from './kindle.js';
 import { makeFrost, FROST_RECT } from './frost.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
-import { createVeil } from './frostveil.js';
 
 const q = new URLSearchParams(location.search);
 // 整条旅程（默认入口）：这扇窗是开场和结尾。开场只有一个动作：把灯笼带到窗外远处那点暖光，穿过去进第 1 关；
@@ -287,92 +286,74 @@ async function openDoors() {
 }
 
 /* ---------- 整条旅程：穿过窗去第 1 关；从第 5 关回来 ---------- */
-// 转场：窗上的霜化开一个洞，透过洞看见下一个世界（不用光铺满屏幕，那是第 4→5 关用过的）
-// 洞的边是化霜的软边；镜头一边推近，一边把洞移到屏幕中间。回来时反过来：洞从满屏收回到那点暖光。
-function irisAt(z, hole) {                 // z：0 = 原位，1 = 推到最近；hole：洞的半径（屏幕像素）
-  const [fx, fy, r] = farScreen0();
-  const sc = 1 + 2.2 * z * z, w = parseFloat(stage.style.width), h = parseFloat(stage.style.height);
-  const lx = (fx - r.left), ly = (fy - r.top);                     // 那点暖光在画框里的位置（未缩放）
-  const dx = (innerWidth / 2 - fx) * z, dy = (innerHeight / 2 - fy) * z;
-  stage.style.transformOrigin = `${lx}px ${ly}px`;
-  stage.style.transform = `translate(-50%, -50%) translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sc.toFixed(4)})`;
-  const R = hole / sc;
-  let m = 'none';
-  if (hole > 0) {
-    // 霜不是按圆化开的：中间一块，四周十几块小斑各自长大、彼此融到一起；边缘软，还会微微蠕动
-    const T = performance.now() / 1000, layers = [];
-    const spot = (x, y, r) => { const f = 6 / sc + r * .35; layers.push(`radial-gradient(circle at ${x.toFixed(1)}px ${y.toFixed(1)}px, transparent ${Math.max(0, r - f * .3).toFixed(1)}px, #000 ${(r + f).toFixed(1)}px)`); };
-    spot(lx, ly, R * .78);
-    BLOBS.forEach(b => {
-      const g = Math.min(1, Math.max(0, (hole / diag() - b.lag) / (1 - b.lag) * 1.6 + .25));
-      const a = b.a + .12 * Math.sin(T * .7 + b.ph), d = R * b.d * (1 + .05 * Math.sin(T * 1.1 + b.ph));
-      spot(lx + Math.cos(a) * d, ly + Math.sin(a) * d, R * b.r * g);
-    });
-    m = layers.join(',');
-  }
-  stage.style.webkitMaskImage = m; stage.style.maskImage = m;
-  stage.style.webkitMaskComposite = 'source-in'; stage.style.maskComposite = 'intersect';
-  stage.style.zIndex = hole > 0 ? '20' : '';
-}
-const BLOBS = (() => { let k = 7; const rnd = () => ((k = (k * 16807) % 2147483647) / 2147483647);
-  return Array.from({ length: 14 }, (_, i) => ({ a: i / 14 * Math.PI * 2 + (rnd() - .5) * .5, d: .5 + rnd() * .38, r: .3 + rnd() * .32, lag: rnd() * .25, ph: rnd() * 6.28 })); })();
-function irisClear() { stage.style.transform = ''; stage.style.transformOrigin = ''; stage.style.webkitMaskImage = 'none'; stage.style.maskImage = 'none'; stage.style.zIndex = ''; }
-// 未变形时那点暖光在屏幕上的位置（stage 已经被缩放时 getBoundingClientRect 不准，所以按布局算）
+// 转场：画框像两扇门向两边打开（开场，门后是第 1 关）；从第 5 关回来时，两扇门反过来合上（结尾）
 function farScreen0() {
   const w = parseFloat(stage.style.width), h = parseFloat(stage.style.height);
   const r = { left: (innerWidth - w) / 2, top: (innerHeight - h) / 2 };
   return [r.left + (FAR.x - view.x) / view.w * w, r.top + (FAR.y - 4 - view.y) / view.h * h, r];
 }
-function farScreen() { return farScreen0(); }
-const diag = () => Math.hypot(innerWidth, innerHeight);
-let theatreP = null;
+// 截下当前画面（WebGL + 动态层）做门上的画：必须紧跟在 draw 之后、同一帧里调用
+async function snapshot() {
+  const snap = document.createElement('canvas');
+  snap.width = canvas.width; snap.height = canvas.height;
+  const sctx = snap.getContext('2d');
+  sctx.drawImage(canvas, 0, 0);
+  const clone = over.cloneNode(true);
+  clone.setAttribute('width', snap.width); clone.setAttribute('height', snap.height);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+  try { const img = new Image(); img.src = url; await img.decode(); sctx.drawImage(img, 0, 0); } catch (e) {}
+  URL.revokeObjectURL(url);
+  return snap;
+}
+let theatreP = null, doorReq = null;
 function beginAway() {
-  away = { t: 0, started: false }; phase = 'away'; drag = null; idle = 0;
-  lantern.tx = FAR.x - 36; lantern.ty = FAR.y + 34;      // 灯笼让到一旁，镜头推向那座小剧场
+  away = { t: 0, started: false, req: false }; phase = 'away'; drag = null; idle = 0;
+  lantern.tx = FAR.x - 36; lantern.ty = FAR.y + 34;      // 灯笼让到一旁
   audio.swell(); audio.wick(.8);
   theatreP = import('./slice/theatre.js');               // 提前加载第 1 关
 }
 function updateAway(dt) {
   const a = away; a.t += dt; const t = a.t;
   kindle.melt(FAR.x, FAR.y - 4, 30 + 50 * ease(Math.min(1, t / 1.4)), dt * 1.2);
-  // 第 1 关先在窗后面开演
-  if (t > .5 && !a.started) { a.started = true; theatreP.then(m => m.startTheatre({ arrive: true, keepStage: true })); }
-  // 镜头推向那点暖光；同时霜从玻璃四周长满全屏；再从屏幕中间化开，露出大幕
-  irisAt(ease(Math.min(1, Math.max(0, (t - .6) / 2.2))), 0);
-  if (!a.veil) a.veil = createVeil();
-  if (t < 2.5) a.veil.cover(ease(Math.min(1, Math.max(0, (t - .9) / 1.5))));
-  else {
-    if (stage.style.display !== 'none') { stage.style.display = 'none'; irisClear(); audio.setLevel(0); }
-    a.veil.melt(Math.min(1, (t - 2.6) / 2.0), innerWidth / 2, innerHeight * .5);
-  }
-  if (t > 4.7) { a.veil.remove(); away = null; phase = 'gone'; paused = true; }
+  // 第 1 关先在门后面开演，再开门
+  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true }); a.ready = true; }); }
+  if (a.ready && t > 1.3 && !a.req) { a.req = true; doorReq = 'open'; }
 }
-// 第 5 关结束时调用：第 5 关还在窗后面，霜从屏幕四周长回来，洞收成窗外那点暖光；带回来的光自己点亮整棵树
+async function doDoors(kind) {
+  const snap = await snapshot();
+  if (kind === 'open') {
+    stage.style.zIndex = '2'; stage.style.pointerEvents = 'none';
+    finale.open(snap, { figure: false, onDone: () => {
+      finale.reset(); stage.style.display = 'none'; stage.style.zIndex = ''; stage.style.pointerEvents = '';
+      canvas.style.display = ''; over.style.display = '';
+      away = null; phase = 'gone'; paused = true; audio.setLevel(0);
+    } });
+    canvas.style.display = 'none'; over.style.display = 'none';
+  } else {
+    // 门合上：门上就是这扇窗，合拢后换回活的画面
+    stage.style.zIndex = '2'; stage.style.visibility = '';
+    canvas.style.display = 'none'; over.style.display = 'none';
+    finale.open(snap, { figure: false, reverse: true, onDone: () => {
+      finale.reset(); canvas.style.display = ''; over.style.display = ''; stage.style.zIndex = '';
+      closing && closing();
+    } });
+  }
+}
+let closing = null;
+// 第 5 关结束时调用：两扇门从两边合上，盖住第 5 关；合拢就是开场那扇窗，带回来的光自己点亮整棵树
 window.__noelWindow = {
   epilogue({ onCovered } = {}) {
     phase = 'epi'; paused = false; idle = 0;
-    stage.style.display = '';
     lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5;
     lantern.x = lantern.tx = FAR.x - 36; lantern.y = lantern.ty = FAR.y + 34;
     audio.unlock(); audio.setLevel(1);
     kindle.melt(FAR.x, FAR.y - 4, 60, 1);
-    // 霜从四周长满全屏，盖住第 5 关；然后从窗外那点暖光化开，露出窗前
-    stage.style.display = 'none';
-    const veil = createVeil(), t0 = performance.now();
-    let covered = false;
-    const step = () => {
-      const t = (performance.now() - t0) / 1000;
-      if (t < 1.6) veil.cover(ease(Math.min(1, t / 1.5)));
-      else {
-        if (!covered) { covered = true; stage.style.display = ''; onCovered && onCovered(); }
-        const [fx, fy] = farScreen0();
-        veil.melt(Math.min(1, (t - 1.7) / 2.2), fx, fy);
-      }
-      if (t < 4.0) requestAnimationFrame(step); else veil.remove();
-    };
-    step();
+    stage.style.display = ''; stage.style.visibility = 'hidden';   // 先在看不见的时候画一帧，截下来做门
+    closing = () => { closing = null; onCovered && onCovered(); };
+    doorReq = 'close';
     // 灯笼慢慢飘回树前；光一缕一缕从灯笼里出去，落到蜡烛、星坠、木马塔上
-    later(3.6, () => { lantern.tx = 195; lantern.ty = 560; });
+    later(3.4, () => { lantern.tx = 195; lantern.ty = 560; });
     const from = () => [lantern.x, lantern.y - 6];
     const toward = (x, y, fn, delay) => later(delay, () => {
       const [x0, y0] = from(), mx = (x0 + x) / 2, my = Math.min(y0, y) - 40;
@@ -592,6 +573,7 @@ function frame(ms) {
   starView.update(ease(star.level), t);
   bowView.update(Math.min(1, frameAmb * .95 + star.level * .4), bow.u, bow.pull);
   if (opening && !opening.started) { opening = { started: true }; openDoors(); }   // 紧跟 draw，同一帧截图
+  if (doorReq) { const k = doorReq; doorReq = null; doDoors(k); }
 
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);

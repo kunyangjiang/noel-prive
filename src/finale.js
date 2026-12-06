@@ -102,9 +102,10 @@ export function createFinale(stage, audio) {
   }
 
   /** snapshot：一张和画面同尺寸的画布（门上的画） */
-  let figure = true;
+  let figure = true, reverse = false, onDone = null;
   function open(snapshot, opts = {}) {
-    figure = opts.figure !== false;
+    figure = opts.figure !== false; reverse = !!opts.reverse; onDone = opts.onDone || null;
+    doors.style.transition = ''; doors.style.opacity = '1';
     [L, Rt].forEach(({ c }) => c.getContext('2d').drawImage(snapshot, 0, 0, c.width, c.height));
     build();
     cv.style.display = figure ? 'block' : 'none'; doors.style.display = 'block';
@@ -121,11 +122,13 @@ export function createFinale(stage, audio) {
     // 门：先松开一点（0.25 秒），再向两侧打开
     const p = ease(Math.min(1, Math.max(0, (e - .1) / 2.6)));
     const ajar = Math.min(1, e / .25) * 2.5;
-    const ang = Math.max(ajar, p * 84);
+    const ang = reverse ? (1 - p) * 84 : Math.max(ajar, p * 84);
     L.d.style.transform = `rotateY(${-ang}deg)`;
     Rt.d.style.transform = `rotateY(${ang}deg)`;
-    L.sh.style.opacity = Rt.sh.style.opacity = (p * .7).toFixed(3);
+    L.sh.style.opacity = Rt.sh.style.opacity = ((reverse ? 1 - p : p) * .7).toFixed(3);
+    if (reverse) { if (p >= 1 && onDone) { const f = onDone; onDone = null; f(); } return; }   // 门合上：交回给窗
     if (p >= 1 && doors.style.opacity !== '0') { doors.style.transition = 'opacity 1.6s'; doors.style.opacity = '0'; }
+    if (p >= 1 && onDone && e > 4.4) { const f = onDone; onDone = null; f(); }
     if (!figure) return;
 
     // 门后的夜
@@ -198,6 +201,11 @@ export function createFinale(stage, audio) {
     get active() { return active; },
     get formed() { return formed; },
     layout, open, frame,
+    reset() {                       // 整条旅程里门要开合两次：用完收起来
+      active = false; formed = false; finger = null; onDone = null;
+      doors.style.display = 'none'; doors.style.transition = ''; doors.style.opacity = '1';
+      L.d.style.transform = Rt.d.style.transform = ''; cv.style.display = 'none';
+    },
     pointer(x, y) {
       if (!formed) return;
       const now = performance.now();
