@@ -2,7 +2,12 @@
 // 验证：灯的远近决定光道粗细、交叉结出的层会叠起来、宽的压在窄的上面会倒——这条推理链玩家能不能自己走通。不做美术。
 import * as THREE from 'three';
 import { approach } from './geom.js';
-import { createLogicX, WINDOWS, SHAPES, VOX, LAMP_R, inBeam } from './logicX.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createLogicX, WINDOWS, LAMP_R, inBeam } from './logicX.js';
+import { buildDome, buildWindow, buildShaft, glassMaterial, tierGeometry, starGeometry } from './crossArt.js';
 import { createSfx } from './sfx.js';
 import { createDeer } from './deer.js';
 import { createLog, showSummary } from '../greybox/log.js';
@@ -19,11 +24,15 @@ export function startCross() {
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   const dpr = Math.min(2, devicePixelRatio || 1); renderer.setPixelRatio(dpr);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
   const cv = renderer.domElement; cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block'; document.body.appendChild(cv);
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07090f);
   const camera = new THREE.PerspectiveCamera(50, 1, .02, 40);
   const pick = new THREE.PerspectiveCamera(50, 1, .02, 40);   // 按下时冻结的镜头：拖动按它算
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .32, .35, .9);
+  composer.addPass(bloom); composer.addPass(new OutputPass());
   const sfx = createSfx();
   const log = createLog(); log.begin(552, '5 叠树（验证）');
 
@@ -35,11 +44,9 @@ export function startCross() {
   ice.rotation.x = -Math.PI / 2; scene.add(ice);
   const floor = new THREE.Mesh(new THREE.RingGeometry(1, 6, 72), new THREE.MeshBasicMaterial({ color: 0x0c1018 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -.002; scene.add(floor);
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x8aa0d0, transparent: true, opacity: .05, depthWrite: false, side: THREE.DoubleSide })));
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x8aa0d0, transparent: true, opacity: .16 });
-  [.12, .45, .8, 1.15].forEach(el => { const pts = []; for (let i = 0; i <= 64; i++) { const a = i / 64 * 6.2832; pts.push(new THREE.Vector3(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el))); } scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat)); });
-  for (let k = 0; k < 12; k++) { const a = k / 12 * 6.2832, pts = []; for (let i = 0; i <= 24; i++) { const el = i / 24 * Math.PI / 2; pts.push(new THREE.Vector3(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el))); } scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat)); }
+  const VS = w => w.s * 1.6;   // 窗画得比光学上的大一点，手机上才看得见、点得到
+  const dome = buildDome(WINDOWS, w => VS(w) * 1.3);
+  scene.add(dome.back, dome.front);
 
   // 冰面正中空着一圈：那里本该有棵树。圈的大小正好是最大的一层，暗示"从最大的开始"
   const spot = new THREE.Group(); scene.add(spot);
@@ -48,38 +55,30 @@ export function startCross() {
   const spotRing = new THREE.Mesh(new THREE.TorusGeometry(.5, .012, 6, 64), new THREE.MeshLambertMaterial({ color: 0xcfe0ff, emissive: 0x334466, transparent: true, opacity: .7 }));
   spotRing.rotation.x = Math.PI / 2; spotRing.position.y = .01; spot.add(spotRing);
   // 鹿站在圈边上，看着空着的地方；结出东西时跳一下，倒了吓一跳
-  const deerHold = new THREE.Group(); deerHold.position.set(.5, 0, .5); deerHold.rotation.y = Math.PI * .75; deerHold.scale.setScalar(.24); scene.add(deerHold);
+  const deerHold = new THREE.Group(); deerHold.position.set(.8, 0, .22); deerHold.rotation.y = Math.atan2(-.8, -.22) - Math.PI / 2; deerHold.scale.setScalar(.24); scene.add(deerHold);
   const deer = createDeer(); deerHold.add(deer.root);
   const deerSt = { hop: 0, startle: 0, look: 0 };
 
   const winMeshes = new Map();
   WINDOWS.forEach(w => {
-    const g = new THREE.Group();
-    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(w.right), V(w.up), V(w.a).negate()));
-    g.position.copy(V(w.c)).addScaledVector(V(w.a), -.004);
-    const VS = w.s * 1.6;   // 窗画得比光学上的大一点，手机上才看得见、点得到
-    const back = new THREE.Mesh(new THREE.CircleGeometry(VS * 1.35, 40), new THREE.MeshBasicMaterial({ color: 0x14204a, transparent: true, opacity: .75, side: THREE.DoubleSide, depthWrite: false }));
-    g.add(back);
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(...w.col), transparent: true, opacity: .8, side: THREE.DoubleSide, depthWrite: false });
-    SHAPES[w.shape].forEach(poly => {
-      const me = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map(([u, v]) => new THREE.Vector2(u * VS, v * VS)))), mat); me.position.z = .001; g.add(me);
-    });
-    scene.add(g);
+    const win = buildWindow(w, VS(w)); scene.add(win.mesh);
     // 窗后的灯位：吸过去时才显示（一条细线和几个小点）
     const rail = new THREE.Group(); rail.visible = false;
     const far = w.spots[w.spots.length - 1];
     rail.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(w.c), V(far).addScaledVector(V(w.a), -.06)]), new THREE.LineBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .35 })));
-    const dots = w.spots.map(s => { const d = new THREE.Mesh(new THREE.SphereGeometry(.018, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .7 })); d.position.copy(V(s)); rail.add(d); return d; });
+    const dots = w.spots.map(s => { const d = new THREE.Mesh(new THREE.SphereGeometry(.018, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .7, depthTest: false })); d.position.copy(V(s)); d.renderOrder = 9; rail.add(d); return d; });
+    rail.children[0].material.depthTest = false; rail.children[0].renderOrder = 9;
     scene.add(rail);
-    winMeshes.set(w.id, { g, mat, back: back.material, rail, dots });
+    winMeshes.set(w.id, { u: win.u, rail, dots });
   });
 
   // ---------- 灯笼 ----------
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,240,200,1)'); gr.addColorStop(.25, 'rgba(255,190,110,.55)'); gr.addColorStop(1, 'rgba(255,150,60,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const lamp = new THREE.Group();
-  lamp.add(new THREE.Mesh(new THREE.SphereGeometry(.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe2a8 })));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  halo.scale.setScalar(.36); lamp.add(halo); scene.add(lamp);
+  lamp.add(new THREE.Mesh(new THREE.SphereGeometry(.035, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.4, 1.6) })));
+  // 光晕不被玻璃挡住：灯在罩子后面时，只透出一团光
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true }));
+  halo.renderOrder = 8; halo.scale.setScalar(.36); lamp.add(halo); scene.add(lamp);
   const lampPos = new THREE.Vector3();
 
   // ---------- 悬着的雪 ----------
@@ -102,47 +101,33 @@ export function startCross() {
   const P = i => [sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2]];
   const keyOf = b => b ? b.w.id + ':' + b.d : '';
   let liveK = '', memK = '', liveB = null, memB = null;
-  function setLive(b) { const k = keyOf(b); if (k === liveK) return; liveK = k; liveB = b; for (let i = 0; i < N; i++) live[i] = b && inBeam(b.w, b.d, P(i)) ? 1 : 0; }
-  function setMem(b) { const k = keyOf(b); if (k === memK) return; memK = k; memB = b; for (let i = 0; i < N; i++) mem[i] = b && inBeam(b.w, b.d, P(i)) ? 1 : 0; }
+  const shaftLive = buildShaft(), shaftMem = buildShaft(); scene.add(shaftLive.mesh, shaftMem.mesh);
+  function setLive(b) { const k = keyOf(b); if (k === liveK) return; liveK = k; liveB = b; shaftLive.set(b); for (let i = 0; i < N; i++) live[i] = b && inBeam(b.w, b.d, P(i)) ? 1 : 0; }
+  function setMem(b) { const k = keyOf(b); if (k === memK) return; memK = k; memB = b; shaftMem.set(b); for (let i = 0; i < N; i++) mem[i] = b && inBeam(b.w, b.d, P(i)) ? 1 : 0; }
 
   // ---------- 结出来的玻璃 ----------
   const crystals = new Map();      // piece.id → 画面
-  const boxGeo = new THREE.BoxGeometry(VOX * .9, VOX * .9, VOX * .9);
-  const hash = (a, b, c) => { const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return s - Math.floor(s); };
-  const dummy = new THREE.Object3D();
   let firstReveal = true, finT = -1;
+  const magOf = b => (b.d + Math.hypot(b.w.h[0] - b.w.c[0], b.w.h[1] - b.w.c[1], b.w.h[2] - b.w.c[2])) / b.d;
   function makeCrystal(pc, fall) {
-    const n = pc.vox.length, m = pc.m;
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x000000 });
-    const mesh = new THREE.InstancedMesh(boxGeo, mat, n); mesh.frustumCulled = false;
-    const ca = new THREE.Color(...pc.a.w.col), cb = new THREE.Color(...pc.b.w.col), tmp = new THREE.Color();
-    const dist = new Float32Array(n); let maxD = 0;
-    pc.vox.forEach((p, i) => {
-      const h = hash(Math.floor(p[0] * 9), Math.floor(p[1] * 9), Math.floor(p[2] * 9));
-      tmp.copy(h < .5 ? ca : cb).multiplyScalar(.75 + .45 * hash(Math.floor(p[0] * 20), Math.floor(p[1] * 20), Math.floor(p[2] * 20)));
-      mesh.setColorAt(i, tmp);
-      dist[i] = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]); maxD = Math.max(maxD, dist[i]);
-    });
-    const g = new THREE.Group(); g.position.set(...m); g.add(mesh); scene.add(g);
+    const star = pc.kind === 'star';
+    const geo = star ? starGeometry(pc.a.w.s * magOf(pc.a) * 1.1) : tierGeometry(pc);
+    const mat = glassMaterial(star ? 1 : 0);
+    const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
+    const g = new THREE.Group(); g.position.copy(V(pc.a.w.h)); g.add(mesh); scene.add(g);
     // 交集里的雪没了（倒下摔碎时还回去）
     const took = [];
     for (let i = 0; i < N; i++) if (!gone[i] && inBeam(pc.a.w, pc.a.d, P(i)) && inBeam(pc.b.w, pc.b.d, P(i))) { gone[i] = 1; took.push(i); }
-    const to = new THREE.Vector3(0, pc.y - (pc.minY - m[1]), 0);
-    const cr = { pc, g, mesh, mat, dist, maxD, t: 0, from: g.position.clone(), to, took, fall, tip: null, landAt: 0 };
+    const to = new THREE.Vector3(0, pc.y - geo.boundingBox.min.y, 0);
+    const cr = { pc, g, mesh, mat, t: 0, from: g.position.clone(), to, took, fall, tip: null, landAt: 0 };
     crystals.set(pc.id, cr);
     return cr;
   }
   function updCrystal(cr, dt) {
     cr.t += dt;
-    const grow = cr.t / .8;
-    if (grow < 1.3) {
-      cr.pc.vox.forEach((p, i) => {
-        const k = ease((grow - cr.dist[i] / cr.maxD * .6) / .4);
-        dummy.position.set(p[0] - cr.pc.m[0], p[1] - cr.pc.m[1], p[2] - cr.pc.m[2]); dummy.scale.setScalar(Math.max(.001, k)); dummy.updateMatrix(); cr.mesh.setMatrixAt(i, dummy.matrix);
-      });
-      cr.mesh.instanceMatrix.needsUpdate = true;
-      cr.mesh.computeBoundingSphere();      // 点那一摞要用到（成形过程中大小一直在变）
-    }
+    cr.mat.uniforms.uForm.value = ease(cr.t / 1.1);
+    cr.mat.uniforms.uLamp.value.copy(lampPos);
+    cr.mat.uniforms.uGlow.value = finT >= 0 ? ease(finT / 2) : 0;
     // 先在空中成形（第一次要绕一圈看清它是立体的），再落下去
     const u = cr.t < cr.landAt ? 0 : Math.min(1, (cr.t - cr.landAt) / .55);
     cr.g.position.lerpVectors(cr.from, cr.to, u * u);
@@ -151,9 +136,9 @@ export function startCross() {
       cr.tip.t += dt; const k = ease(cr.tip.t / .9);
       cr.g.rotation.z = cr.tip.dir * k * 1.3; cr.g.position.x = cr.to.x + cr.tip.dir * k * .45; cr.g.position.y = cr.to.y - k * k * .3;
       cr.g.scale.setScalar(1 - .25 * k);
-      if (cr.tip.t > 1.1) { scene.remove(cr.g); cr.mesh.dispose(); cr.took.forEach(i => { gone[i] = 0; }); crystals.delete(cr.pc.id); }
+      cr.mat.uniforms.uForm.value = 1 - ease((cr.tip.t - .5) / .6);
+      if (cr.tip.t > 1.1) { scene.remove(cr.g); cr.mesh.geometry.dispose(); cr.mat.dispose(); cr.took.forEach(i => { gone[i] = 0; }); crystals.delete(cr.pc.id); }
     } else if (cr.wob > 0) { cr.wob -= dt; cr.g.rotation.z = Math.sin(cr.wob * 22) * .06 * cr.wob; }
-    cr.mat.emissive.setScalar(.12 + Math.max(0, .35 * (1 - cr.t / 1.6)) + (finT >= 0 ? .3 * ease(finT / 2) : 0));
   }
 
   // ---------- 规则 ----------
@@ -189,7 +174,8 @@ export function startCross() {
   const defaultShot = out => orbitShot(out, new THREE.Vector3(0, .42, 0), 0, .28, fit(1.28, .95));
   const yawOf = w => Math.atan2(-w.a[0], -w.a[2]);
   // 站在灯的位置往里看：光道正好和窗上的图形重合（窗这时变淡）
-  const beamShot = (out, b) => { const L = V(b.w.c).addScaledVector(V(b.w.a), -b.d); out.look.copy(V(b.w.h)); out.pos.copy(L).addScaledVector(V(b.w.a), -.4); return out; };
+  // 迎着光道看回去：从罩子对面（透明的那半边）看光从窗里射进雪里
+  const beamShot = (out, b) => { out.look.copy(V(b.w.h)).lerp(V(b.w.c), .35); out.pos.copy(V(b.w.h)).addScaledVector(V(b.w.a), 2.2).setY(b.w.h[1] + .45); return out; };
   const stackTop = () => { const st = lg.S.stack, t = st[st.length - 1]; return t ? t.y + t.h : 0; };
   const stackShot = out => { const top = Math.max(.35, stackTop()); return orbitShot(out, new THREE.Vector3(0, top * .5, 0), .12, .22, fit(.7, top * .5 + .2)); };
   let camMode = 'default', camB = null, camT = 0;
@@ -264,7 +250,7 @@ export function startCross() {
   if (PLAYTEST) ui.querySelector('#cx-pt').onclick = () => showSummary(log);
 
   function resize() {
-    renderer.setSize(innerWidth, innerHeight);
+    renderer.setSize(innerWidth, innerHeight); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); bloom.resolution.set(innerWidth / 2, innerHeight / 2);
     [camera, pick].forEach(c => { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); });
     snowU.uScale.value = innerHeight * dpr * camera.projectionMatrix.elements[5] / 2;
   }
@@ -290,12 +276,15 @@ export function startCross() {
     lamp.position.copy(lampPos);
     halo.scale.setScalar(.36 + (sn ? .08 + .03 * Math.sin(T * 5) : 0) + (finT >= 0 ? .4 * ease(finT / 2) : 0));
     WINDOWS.forEach(w => {
-      const wm = winMeshes.get(w.id), thin = busy || (camMode === 'beam' && camB && camB.w === w && !gesture);
-      wm.mat.opacity = thin ? .1 : sn && sn.w === w ? 1 : .62; wm.back.opacity = thin ? .12 : .75;
+      const wm = winMeshes.get(w.id), on = sn && sn.w === w ? 1 : liveB && liveB.w === w ? .7 : 0;
+      const near = Math.pow(Math.max(0, V(w.c).normalize().dot(lampPos.clone().normalize())), 12) * .35;
+      wm.u.uI.value = approach(wm.u.uI.value, Math.max(on, near) + (finT >= 0 ? .6 * ease(finT / 2) : 0), 8, dt); wm.u.uTime.value = T;
       wm.rail.visible = !!(gesture && sn && sn.w === w && w.spots.length > 1);
       if (wm.rail.visible) wm.dots.forEach((d, k) => d.scale.setScalar(k === sn.k ? 1.6 : .8));
     });
-    lamp.visible = !(busy || (camMode === 'beam' && !gesture)) || finT >= 0;
+    dome.u.uLamp.value.copy(lampPos); dome.u.uTime.value = T; dome.u.uAll.value = finT >= 0 ? ease(finT / 2.5) : 0;
+    shaftLive.u.uA.value = approach(shaftLive.u.uA.value, liveB ? (gesture ? 1 : .6) : 0, 6, dt); shaftLive.u.uTime.value = T;
+    shaftMem.u.uA.value = memB ? .35 : 0; shaftMem.u.uTime.value = T;
 
     // 雪：光道里亮，记住的光道淡淡留着，两条都照到的地方闪（预告会结玻璃）
     setLive(finT >= 0 ? null : sn ? { w: sn.w, d: sn.w.dists[sn.k] } : (camMode === 'beam' ? camB : null)); setMem(S.mem);
@@ -319,7 +308,7 @@ export function startCross() {
     spotDisk.material.opacity = approach(spotDisk.material.opacity, lg.S.stack.length ? 0 : .8, 3, dt);
     // 鹿
     deerSt.hop = Math.max(0, deerSt.hop - dt * 1.6); deerSt.startle = Math.max(0, deerSt.startle - dt * 1.2);
-    deerHold.position.set(.5 + deerSt.startle * .12, 0, .5 + deerSt.startle * .12);
+    deerHold.position.set(.8 + deerSt.startle * .06, 0, .22 + deerSt.startle * .02);
     deer.update(dt, { moving: deerSt.startle > .3, walk: T * 6, face: 1, why: lg.S.stack.length ? null : 'dark', hop: Math.sin(deerSt.hop * Math.PI) * .25, lookAtCam: finT >= 0 ? .8 : 0 }, T);
 
     // ---- 镜头 ----
@@ -328,7 +317,7 @@ export function startCross() {
       if (busy.reveal) {
         // 第一次结出：先顺着这一条光道看，再绕过去顺着上一条看——它是立体的
         const { cr } = busy, look = new THREE.Vector3(...cr.pc.m);
-        const y0 = yawOf(cr.pc.b.w); let y1 = yawOf(cr.pc.a.w); while (y1 - y0 > Math.PI) y1 -= 2 * Math.PI; while (y1 - y0 < -Math.PI) y1 += 2 * Math.PI;
+        const y0 = yawOf(cr.pc.b.w) + Math.PI; let y1 = yawOf(cr.pc.a.w) + Math.PI; while (y1 - y0 > Math.PI) y1 -= 2 * Math.PI; while (y1 - y0 < -Math.PI) y1 += 2 * Math.PI;
         if (busy.t < cr.landAt) orbitShot(shot, look, y0 + (y1 - y0) * ease((busy.t - .6) / 2.0), .12, 2.1);
         else stackShot(shot);
       } else stackShot(shot);
@@ -353,7 +342,7 @@ export function startCross() {
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], rate, dt); cam.look[k] = approach(cam.look[k], shot.look[k], rate, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
     ui.querySelector('#cx-end').style.opacity = finT > 2.5 ? '1' : '0';
-    renderer.render(scene, camera);
+    composer.render(dt);
   }
   requestAnimationFrame(frame);
   // 只用于截图核对，不用于试玩
