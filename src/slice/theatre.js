@@ -3,6 +3,7 @@
 // 窗帘拉开时镜头往窗口靠；雪景球那段框得更近；
 // 结尾灯笼从窗口飞出去，到了墙后面，印着墙纸的纸被从背后照亮，镜头推进这片暖光，交给第 2 关的皮影幕。
 import * as THREE from 'three';
+import { save as saveProgress } from '../progress.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic1 } from './logic1.js';
 import { buildDio1, Z } from './dio1.js';
@@ -18,6 +19,7 @@ const AMBER = '#e2bd88';          // 和第 2 关幕布贴近灯的颜色一样
 export function startTheatre(opts = {}) {
   const q = new URLSearchParams(location.search);
   const PLAYTEST = q.has('playtest');
+  saveProgress('L1');
   if (!opts.keepStage) document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');   // 从窗穿过来时，窗自己收起
   document.body.style.cssText += ';margin:0;background:#06080c;overflow:hidden;touch-action:none';
   injectCss();

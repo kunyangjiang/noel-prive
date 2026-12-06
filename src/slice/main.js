@@ -1,6 +1,7 @@
 // 垂直切片入口：?slice（可加 &seg=1..4 直接进某段；&playtest 显示试玩记录）
 // 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头退出球外，灯笼沿窗台走向彩色玻璃钟罩（第 5 关）。
 import * as THREE from 'three';
+import { save as saveProgress } from '../progress.js';
 import { X, Y, dx, dy, clamp, approach, C } from './geom.js';
 import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, FLOOR_Y, SILL_Y } from './world.js';
 import { createLogic3 } from './logic3.js';
@@ -116,14 +117,14 @@ export function startSlice(opts = {}) {
   }
 
   // ---------- 状态 ----------
-  let segI = clamp((+q.get('seg') || 1) - 1, 0, SEGS.length - 1);
+  let segI = clamp(opts.seg ?? ((+q.get('seg') || 1) - 1), 0, SEGS.length - 1);
   let lg = null, dio = null, mode = 'start', modeT = 0, hintN = 0;
   let shakeTilt = 0, shakeT = 0, shakeVel = 0, everRocked = false, everTilted = false;
   let lampPos = { x: 195, y: 212 };
   const tiltNow = () => lg && lg.W ? lg.W.tilt : shakeTilt;
 
   function startSeg(i) {
-    segI = i;
+    segI = i; saveProgress(i === 0 ? 'L3' : 'L4', i);
     if (dio) { interior.inner.remove(dio.group); dio.dispose(); }
     const seg = SEGS[i];
     log.begin(i + 1, seg.name);

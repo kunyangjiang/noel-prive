@@ -344,6 +344,7 @@ let closing = null;
 // 第 5 关结束时调用：两扇门从两边合上，盖住第 5 关；合拢就是开场那扇窗，带回来的光自己点亮整棵树
 window.__noelWindow = {
   epilogue({ onCovered } = {}) {
+    import('./progress.js').then(m => m.save('epi'));
     phase = 'epi'; paused = false; idle = 0;
     lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5;
     lantern.x = lantern.tx = FAR.x - 36; lantern.y = lantern.ty = FAR.y + 34;
@@ -572,7 +573,7 @@ function frame(ms) {
   starView.update(ease(star.level), t);
   bowView.update(Math.min(1, frameAmb * .95 + star.level * .4), bow.u, bow.pull);
   if (opening && !opening.started) { opening = { started: true }; openDoors(); }   // 紧跟 draw，同一帧截图
-  if (doorReq) { const k = doorReq; doorReq = null; doDoors(k); }
+  if (doorReq && ready) { const k = doorReq; doorReq = null; doDoors(k); }   // 窗还没画好时先不截门
 
   if (DEBUG) {
     fpsAcc += dt; fpsN++; worst = Math.max(worst, dt);

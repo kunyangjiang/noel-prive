@@ -2,6 +2,7 @@
 // 镜头：从暗处的戏台远景推近 → 幕布占满画面；换段时灯暗下来，道具沉到台下、新的道具升上来（皮影戏的换景）；
 // 最后一段完成，影子鹿跳进雪景球，镜头跟着推进球里。
 import * as THREE from 'three';
+import { save as saveProgress } from '../progress.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic2, SHELF } from './logic2.js';
 import { buildDio2 } from './dio2.js';
@@ -39,9 +40,9 @@ export function startPuppet(opts = {}) {
   const dio = buildDio2(); scene.add(dio.group);
 
   let mode = 'start', modeT = 0, hintN = 0, cut = null, lit = 0, dim = 1;
-  const startStage = clamp((+q.get('stage') || 1) - 1, 0, 2);
+  const startStage = clamp(opts.stage ?? ((+q.get('stage') || 1) - 1), 0, 2);
   function enterStage(i, keepLamp) {
-    lg.setStage(i, keepLamp);
+    lg.setStage(i, keepLamp); saveProgress('L2', i);
     log.begin(i + 1, NAMES[i]);
     hintN = 0; tipState.key = ''; segDots();
   }

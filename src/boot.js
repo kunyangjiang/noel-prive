@@ -34,6 +34,16 @@ if (q.has('cross')) {
 } else if (q.has('classic')) {
   import('./main.js');                     // 原来上线的版本：窗前 → 冰原 → 祝福
 } else {
-  window.__noelFlow = 'journey';           // 整条旅程：窗前开场 → 第 1–5 关 → 回到窗前结尾
-  import('./main.js');
+  // 整条旅程：窗前开场 → 第 1–5 关 → 回到窗前结尾。刷新时接着上次到的那一关（那一段）的开头
+  window.__noelJourney = true;
+  import('./progress.js').then(({ load }) => {
+    const p = load();
+    import('./nav.js').then(m => m.mountNav());
+    if (!p) { window.__noelFlow = 'journey'; import('./main.js'); return; }
+    if (p.at === 'L1') import('./slice/theatre.js').then(m => m.startTheatre());
+    else if (p.at === 'L2') import('./slice/puppet.js').then(m => m.startPuppet({ stage: p.sub }));
+    else if (p.at === 'L3' || p.at === 'L4') import('./slice/main.js').then(m => m.startSlice({ seg: p.at === 'L3' ? 0 : Math.max(1, p.sub) }));
+    else if (p.at === 'L5') import('./slice/cross.js').then(m => m.startCross());
+    else { window.__noelFlow = 'journey'; import('./main.js').then(() => setTimeout(() => window.__noelWindow.epilogue(), 400)); }
+  });
 }

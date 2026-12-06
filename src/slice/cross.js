@@ -1,6 +1,7 @@
 // 第 5 关新玩法验证白盒（交叉成形 · 叠树）。入口：?cross（&playtest 显示试玩记录）
 // 验证：灯的远近决定光道粗细、交叉结出的层会叠起来、宽的压在窄的上面会倒——这条推理链玩家能不能自己走通。不做美术。
 import * as THREE from 'three';
+import { save as saveProgress } from '../progress.js';
 import { approach } from './geom.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -19,6 +20,7 @@ const BAND = [44, 82, 130];  // 吸住以后手指离窗多远：近 / 中 / 远
 
 // opts：从第 4 关接过来时带 { arrive, sfx, log, flash }；单独打开 ?cross 时先停在窗台的远景上，轻触开始
 export function startCross(opts = {}) {
+  saveProgress('L5');
   const q = new URLSearchParams(location.search);
   const PLAYTEST = q.has('playtest');
   document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');
@@ -207,7 +209,7 @@ export function startCross(opts = {}) {
 
   // ---------- 结出来的玻璃 ----------
   const crystals = new Map();      // piece.id → 画面
-  let firstReveal = true, finT = -1, greeted = false;
+  let firstReveal = true, finT = -1, greeted = false, winLoading = false;
   const magOf = b => (b.d + Math.hypot(b.w.h[0] - b.w.c[0], b.w.h[1] - b.w.c[1], b.w.h[2] - b.w.c[2])) / b.d;
   function makeCrystal(pc, fall) {
     const star = pc.kind === 'star';
@@ -514,7 +516,12 @@ export function startCross(opts = {}) {
     const rate = mode !== 'play' ? 40 : busy ? 4 : gesture ? 6 : finT >= 0 ? 1.6 : 3.4;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], rate, dt); cam.look[k] = approach(cam.look[k], shot.look[k], rate, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
-    if (finT > 5.6 && !greeted && window.__noelWindow) {   // 整条旅程：窗上的霜长回来，第 5 关收进窗外那点暖光
+    // 刷新后直接从第 5 关接着玩：窗前那扇窗还没加载，快结束时在看不见的地方先把它备好，结尾照常是门合回窗前
+    if (finT > 3 && !winLoading && !window.__noelWindow && window.__noelJourney) {
+      winLoading = true; const st = document.getElementById('stage'); if (st) st.style.display = 'none';
+      window.__noelFlow = 'journey'; import('../main.js');
+    }
+    if (finT > 5.6 && !greeted && window.__noelWindow && (!winLoading || finT > 6.2)) {   // 整条旅程：窗上的霜长回来，第 5 关收进窗外那点暖光
       greeted = true;
       window.__noelWindow.epilogue({ onCovered: () => {
         alive = false;
@@ -523,7 +530,7 @@ export function startCross(opts = {}) {
         renderer.dispose(); log.save();
       } });
     }
-    if (finT > 5.2 && !greeted && !window.__noelWindow) {   // 单独打开第 5 关时：一粒光从星上落下，手写 Merry Christmas
+    if (finT > 5.2 && !greeted && !window.__noelWindow && !window.__noelJourney) {   // 单独打开第 5 关时：一粒光从星上落下，手写 Merry Christmas
       greeted = true;
       const v = new THREE.Vector3(0, starTop(), 0).project(camera);
       import('../art/greeting.js').then(m => m.showGreeting(document.body, { from: [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] }));
@@ -534,6 +541,7 @@ export function startCross(opts = {}) {
   // 只用于截图核对，不用于试玩
   window.__cx = {
     lg, camera, log, crystals, get busy() { return busy; }, get camMode() { return camMode; },
+    win: () => { finT = 0; },   // 只用于核对第 5 关之后的衔接，不用于试玩
     screen: () => Object.fromEntries(WINDOWS.flatMap(w => w.spots.map((s, k) => { const v = V(s).project(camera); return [w.id + k, [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]]; }))),
   };
 }
