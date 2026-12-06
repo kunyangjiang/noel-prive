@@ -67,10 +67,14 @@ export function showGreeting(host = document.body, { from = null } = {}) {
   const SPEED = 62 * 1.1;                             // 笔速（字形单位/秒）
   const fall = 1.6;
   const ease = u => u * u * (3 - 2 * u);
+  // 两支笔同时写完：Christmas 那支按 SPEED 写，Merry 那支按比例放慢
+  const PAUSE = .1, dur = tr => tr.reduce((a, p) => a + p.__L, 0) / SPEED + PAUSE * (tr.length - 1);
+  const T = Math.max(...tracks.map(dur));
+  const speedOf = tr => tr.reduce((a, p) => a + p.__L, 0) / Math.max(.1, T - PAUSE * (tr.length - 1));
   const st = tracks.map((tr, k) => {
     const start = tr[0].getPointAtLength(0);
     const src = from ? toLocal(from[0], from[1]) : [start.x - 20, start.y - 60];
-    return { tr, start, src, si: 0, strokeStart: fall + .2, done: false, bend: k ? -16 : 16 };
+    return { tr, start, src, si: 0, strokeStart: fall + .2, done: false, bend: k ? -16 : 16, v: speedOf(tr) };
   });
   const put = (P, x, y, a) => { P.pen.setAttribute('cx', x); P.pen.setAttribute('cy', y); P.halo.setAttribute('cx', x); P.halo.setAttribute('cy', y); P.pen.setAttribute('opacity', a); P.halo.setAttribute('opacity', a); };
   let t0 = null, glowed = false;
@@ -84,11 +88,11 @@ export function showGreeting(host = document.body, { from = null } = {}) {
         const u = ease(t / fall);
         put(P, S.src[0] + (S.start.x - S.src[0]) * u + Math.sin(u * Math.PI) * S.bend, S.src[1] + (S.start.y - S.src[1]) * u, Math.min(1, t * 3));
       } else if (S.si < S.tr.length) {
-        const p = S.tr[S.si], L = p.__L, d = Math.min(L, (t - S.strokeStart) * SPEED);
+        const p = S.tr[S.si], L = p.__L, d = Math.min(L, (t - S.strokeStart) * S.v);
         p.style.strokeDashoffset = L - Math.max(0, d);
         const q = p.getPointAtLength(Math.max(0, Math.min(d, L - .5)));
         put(P, q.x, q.y, 1);
-        if (d >= L) { S.si++; S.strokeStart = t + .1; }
+        if (d >= L) { S.si++; S.strokeStart = t + PAUSE; }
       } else { S.done = true; put(P, 0, 0, 0); }
     });
     if (st.every(S => S.done)) { if (!glowed) { glowed = true; svg.classList.add('glow'); } return; }   // 写完：整行字的光慢慢起来
