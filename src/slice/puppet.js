@@ -13,9 +13,10 @@ const NAMES = ['2-1 长影', '2-2 桥下', '2-3 转盘'];
 const HINT_AT = [30, 55, 85];
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
-export function startPuppet() {
+export function startPuppet(opts = {}) {
   const q = new URLSearchParams(location.search);
   const PLAYTEST = q.has('playtest');
+  const ARRIVE = !!opts.arrive;            // 从第 1 关接过来：不显示开场，镜头从幕上那团灯光里退出来
   document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');
   document.body.style.cssText += ';margin:0;background:#06080c;overflow:hidden;touch-action:none';
   injectCss();
@@ -26,8 +27,8 @@ export function startPuppet() {
   const cv = renderer.domElement; cv.className = 'sl-cv'; document.body.appendChild(cv);
   const camera = new THREE.PerspectiveCamera(32, 1, .05, 60);
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07060a);
-  const sfx = createSfx();
-  const log = createLog(); window.__pp = { log };
+  const sfx = opts.sfx || createSfx();
+  const log = opts.log || createLog(); window.__pp = { log };
 
   const fx = {
     flee: () => sfx.step(.3), scatter: () => sfx.smoke(), hop: () => sfx.hop(),
@@ -180,6 +181,21 @@ export function startPuppet() {
   addEventListener('resize', resize); resize();
   enterStage(startStage, false);
   introShot(0, shot); cam.pos.copy(shot.pos); cam.look.copy(shot.look);
+  const flashIn = opts.flash || null;
+  function arriveShot(t, out) {
+    gameShot(out);
+    // 一开始贴着幕，正对着幕后那团灯光（和第 1 关最后推进去的那块亮窗格接上）
+    const L = new THREE.Vector3(X(lg.L.x), Y(lg.L.y), 0);
+    const close = { pos: L.clone().add(new THREE.Vector3(0, 0, .55)), look: L };
+    const u = ease((t - .5) / 3.4);
+    out.pos.lerpVectors(close.pos, out.pos.clone(), u); out.look.lerpVectors(close.look, out.look.clone(), u);
+    return out;
+  }
+  if (ARRIVE) {
+    mode = 'intro'; modeT = 0; lit = 1;
+    ui.querySelector('.sl-start').style.display = 'none';
+    arriveShot(0, shot); cam.pos.copy(shot.pos); cam.look.copy(shot.look);
+  }
 
   let last = performance.now(), stepT = 0, virtualMs = q.has('freeze') ? performance.now() : null;   // &freeze：只用于截图检查
   function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
@@ -198,7 +214,11 @@ export function startPuppet() {
     lit = approach(lit, mode === 'start' ? 0 : 1, 1.6, dt);
 
     // ---- 镜头 ----
-    if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shot); if (mode === 'intro' && modeT > 5) { mode = 'play'; modeT = 0; } }
+    if (ARRIVE && mode === 'intro') {
+      arriveShot(modeT, shot);
+      if (flashIn) { flashIn.style.opacity = String(1 - ease(modeT / 1.1)); if (modeT > 1.2) { flashIn.remove(); } }
+      if (modeT > 4) { mode = 'play'; modeT = 0; }
+    } else if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shot); if (mode === 'intro' && modeT > 5) { mode = 'play'; modeT = 0; } }
     else gameShot(shot);
     if (cut && !cut.last) {
       // 换景时镜头往台口压低一点，像观众往前探身

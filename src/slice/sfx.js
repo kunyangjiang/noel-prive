@@ -77,6 +77,9 @@ export function createSfx() {
     ignite() { base.ignite(); },
     pluck(s, v, d) { base.pluck(s, v, d); },
     silk() { base.silk(); },
+    wings(v = 1) { base.wings(v); },
+    ruffle() { base.ruffle(); },
+    purr(on) { base.purr(on); },
     setLevel(x) { base.setLevel(x); },
   };
 }

@@ -1,0 +1,218 @@
+// 第 1 关 · 纸剧场。入口：?theatre（&playtest 显示试玩记录；&freeze 只用于截图核对）
+// 镜头：开场是桌上的一座纸剧场远景，大幕拉开、灯笼亮起，镜头推进到台口；
+// 窗帘拉开时镜头往窗口靠；雪景球那段框得更近；
+// 结尾灯笼从窗口飞出去，到了墙后面，印着墙纸的纸被从背后照亮，镜头推进这片暖光，交给第 2 关的皮影幕。
+import * as THREE from 'three';
+import { X, Y, dx, dy, clamp, approach } from './geom.js';
+import { createLogic1 } from './logic1.js';
+import { buildDio1, Z } from './dio1.js';
+import { createSfx } from './sfx.js';
+import { createLog, showSummary } from '../greybox/log.js';
+import { injectCss } from './main.js';
+
+const NAMES = ['1-1 窗帘', '1-2 雪景球'];
+const HINT_AT = [30, 55, 85];
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+const AMBER = '#e2bd88';          // 和第 2 关幕布贴近灯的颜色一样
+
+export function startTheatre() {
+  const q = new URLSearchParams(location.search);
+  const PLAYTEST = q.has('playtest');
+  document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');
+  document.body.style.cssText += ';margin:0;background:#06080c;overflow:hidden;touch-action:none';
+  injectCss();
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const cv = renderer.domElement; cv.className = 'sl-cv'; document.body.appendChild(cv);
+  const camera = new THREE.PerspectiveCamera(32, 1, .05, 60);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07060a);
+  const sfx = createSfx();
+  const log = createLog(); window.__th = { log };
+
+  const fx = {
+    ignite: () => sfx.ignite(), wake: () => sfx.purr(false), hop: () => sfx.hop(), pounce: () => sfx.step(.4),
+    purr: on => sfx.purr(on), bat: () => sfx.ruffle(), wings: v => sfx.wings(v), land: () => sfx.ruffle(), scared: () => sfx.wings(.5),
+    curtain: () => { sfx.silk(); }, frost: () => sfx.crackle(5), done: () => beginFinale(),
+  };
+  const lg = createLogic1({ log, fx });
+  const dio = buildDio1(); scene.add(dio.group);
+
+  let mode = 'start', modeT = 0, hintN = 0, fin = null, segI = 0;
+  log.begin(101, NAMES[0]);
+
+  // ---------- 镜头 ----------
+  const SC = dio.stageCenter;
+  const shot = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, tmpShot = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const fit = (hw, hh) => { const t2 = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); return Math.max(hh / t2, hw / (t2 * camera.aspect)); };
+  function frameAt(out, cx, cy, hw, hh, yaw = 0, pitch = .02, z = Z.wall + .4) {
+    const d = fit(hw, hh);
+    out.look.set(cx, cy, z);
+    out.pos.set(cx + Math.sin(yaw) * d, cy + Math.sin(pitch) * d, out.look.z + Math.cos(yaw) * d);
+    return out;
+  }
+  let globeBlend = 0;
+  function gameShot(out) {
+    const lampX = X(lg.L.x), lampY = Y(lg.L.y);
+    // 台口全景；镜头轻轻跟着灯，横向一点点转（层与层之间的视差让纸板的厚度出来）
+    frameAt(out, SC.x + lampX * .04, Y(425) + (lampY - Y(425)) * .03, 217 / 165, 435 / 165, lampX * .035, .03, Z.arch - .05);
+    if (globeBlend > 0) {
+      // 窗帘拉开以后：框到窗和雪景球
+      frameAt(tmpShot, X(195) + lampX * .05, Y(330) + (lampY - Y(330)) * .05, 1.45, 1.75, lampX * .05 - .02, .05);
+      out.pos.lerp(tmpShot.pos, globeBlend); out.look.lerp(tmpShot.look, globeBlend);
+    }
+    return out;
+  }
+  function introShot(t, out) {
+    gameShot(out);
+    const g = { pos: out.pos.clone(), look: out.look.clone() };
+    // 远景：桌上的纸剧场，从右下方斜看
+    frameAt(out, SC.x, Y(470), 2.3, 3.6, .42, .1, Z.arch);
+    const u = ease((t - 1.2) / 4.2);
+    out.pos.lerp(g.pos, u); out.look.lerp(g.look, u);
+    return out;
+  }
+
+  // ---------- 输入 ----------
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -Z.lamp), hit = new THREE.Vector3();
+  let gesture = null;
+  function toPlane(e) {
+    ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.ray.intersectPlane(plane, hit) ? { x: dx(hit.x), y: dy(hit.y) } : null;
+  }
+  cv.addEventListener('pointerdown', e => {
+    sfx.unlock();
+    if (mode === 'start') { mode = 'intro'; modeT = 0; $('.sl-start').classList.add('gone'); return; }
+    if (mode === 'intro') { if (modeT > 2.6) { mode = 'play'; modeT = 0; } return; }
+    if (mode !== 'play') return;
+    try { cv.setPointerCapture(e.pointerId); } catch { /* 指针已经不在了 */ }
+    const p = toPlane(e); if (!p) return;
+    gesture = { sx: e.clientX, sy: e.clientY };
+    setLamp(p);
+  });
+  cv.addEventListener('pointermove', e => { if (!gesture) return; const p = toPlane(e); if (p) setLamp(p); });
+  const end = () => { gesture = null; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  // 手指在灯的下面一点：灯不被手指挡住
+  function setLamp(p) { lg.L.tx = p.x; lg.L.ty = p.y - 44; }
+
+  // ---------- 界面 ----------
+  const ui = document.createElement('div'); ui.className = 'sl-ui';
+  ui.innerHTML = `
+    <div class="sl-start"><div class="sl-lamp"></div><div class="sl-hint">轻触，开幕</div></div>
+    <button class="sl-reset" aria-label="重来这一段"></button>
+    <div class="sl-dots"></div>
+    <button class="sl-bulb" aria-label="提示"></button>
+    ${PLAYTEST ? '<button class="sl-pt" aria-label="试玩记录">≡</button>' : ''}
+    <div class="sl-tip"></div>`;
+  document.body.appendChild(ui);
+  function $(s) { return ui.querySelector(s); }
+  $('.sl-start').style.background = 'radial-gradient(ellipse at 50% 55%, rgba(6,8,12,.15), rgba(6,8,12,.8))';   // 开场看得见合着的大幕
+  const tipState = { key: '', n: 0, hold: 0 };
+  $('.sl-reset').onclick = () => { if (mode === 'play') { log.retry(); lg.reset(); } };
+  $('.sl-bulb').onclick = () => {
+    const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
+    if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
+    tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
+    $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
+  };
+  if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
+  function segDots() { $('.sl-dots').innerHTML = NAMES.map((s, i) => `<i class="${i === segI ? 'on' : i < segI ? 'past' : ''}"></i>`).join(''); }
+  segDots();
+
+  // ---------- 结尾：灯笼从窗口飞出去，墙纸被从背后照亮，推进那片暖光 ----------
+  const flashEl = document.createElement('div');
+  flashEl.style.cssText = `position:fixed;inset:0;background:${AMBER};opacity:0;pointer-events:none;z-index:5`;
+  document.body.appendChild(flashEl);
+  function beginFinale() { log.finish(); log.save(); fin = { t: 0, x0: null }; }
+  let lampZ = Z.lamp, glow = 0, skyA = 1, room = 1;
+  function updateFinale(dt) {
+    const f = fin; f.t += dt; const t = f.t;
+    if (t > 1.4 && mode === 'play') { mode = 'finale'; sfx.swell(); }
+    if (mode !== 'finale') return;
+    if (f.x0 === null) { f.x0 = lg.L.x; f.y0 = lg.L.y; }
+    const u = ease((t - 1.6) / 1.6);
+    lg.L.tx = lg.L.x = f.x0 + (246 - f.x0) * u; lg.L.ty = lg.L.y = f.y0 + (212 - f.y0) * u - Math.sin(u * Math.PI) * 30;   // 从右上那块窗格飞出去
+    lampZ = Z.lamp + (-.82 - Z.lamp) * ease((t - 2.3) / 1.4);
+    room = 1 - ease((t - 2.8) / 1.4);
+    glow = ease((t - 3.0) / 1.6);
+    skyA = 1 - ease((t - 2.8) / 1.0);
+    flashEl.style.opacity = String(ease((t - 5.4) / 1.0));
+    if (t > 6.6 && !f.gone) { f.gone = true; handOff(); }
+  }
+  let alive = true;
+  function handOff() {
+    alive = false; mode = 'gone';
+    removeEventListener('resize', resize);
+    ui.remove(); cv.remove();
+    scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { ['map', 'roughnessMap', 'metalnessMap'].forEach(k => o.material[k] && o.material[k].dispose()); o.material.dispose(); } });
+    renderer.dispose();
+    log.save();
+    import('./puppet.js').then(m => m.startPuppet({ arrive: true, sfx, log, flash: flashEl }));
+  }
+
+  // ---------- 主循环 ----------
+  function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+  addEventListener('resize', resize); resize();
+  introShot(0, shot); cam.pos.copy(shot.pos); cam.look.copy(shot.look);
+
+  let last = performance.now(), show = 0, lit = 0, virtualMs = q.has('freeze') ? performance.now() : null;
+  function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
+  function frame(ms) {
+    const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
+    modeT += dt;
+    log.tick(dt, { down: !!gesture, operable: mode === 'play' });
+    // 开场：大幕拉开，灯笼亮起
+    if (mode === 'intro') {
+      show = ease((modeT - .4) / 2.6);
+      if (modeT > 1.3 && !lg.L.lit) { lg.light(); }
+      if (modeT > 5.6) { mode = 'play'; modeT = 0; }
+    } else if (mode !== 'start') show = 1;
+    lit = lg.L.lit;
+    lg.update(mode === 'play' || mode === 'finale' ? dt : dt * .5, { hold: mode !== 'play' });
+    if (fin) updateFinale(dt);
+    if (lg.S.phase === 'globe' && segI === 0) { segI = 1; log.finish(); log.begin(102, NAMES[1]); segDots(); hintN = 0; }
+
+    if (mode === 'play') {
+      if (log.sinceState > HINT_AT[hintN] && hintN < HINT_AT.length) { hintN++; log.hint(hintN); lg.hint(hintN); }
+      if (log.sinceState < 1) hintN = 0;
+    }
+
+    // ---- 镜头 ----
+    globeBlend = approach(globeBlend, lg.S.pull > 0 ? 1 : 0, .9, dt);
+    if (mode === 'start' || mode === 'intro') introShot(mode === 'start' ? 0 : modeT, shot);
+    else gameShot(shot);
+    if (mode === 'finale') {
+      // 跟着灯笼看向窗口，然后推进到透光的墙上
+      const ft = fin.t, k = ease((ft - 1.6) / 2.2), k2 = ease((ft - 3.6) / 2.6);
+      frameAt(tmpShot, X(195), Y(285), .95, 1.15, -.05, .04);
+      shot.pos.lerp(tmpShot.pos, k); shot.look.lerp(tmpShot.look, k);
+      const into = new THREE.Vector3(X(246), Y(212), Z.wall);   // 推进右上那块亮着的窗格
+      shot.look.lerp(into, k2); shot.pos.lerp(into.clone().add(new THREE.Vector3(0, .02, .32)), k2 * .92);
+    }
+    const r = mode === 'start' || mode === 'intro' ? 50 : mode === 'finale' ? 3 : 2.2;
+    ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], r, dt); cam.look[k] = approach(cam.look[k], shot.look[k], r === 50 ? 50 : 2.6, dt); });
+    camera.position.copy(cam.pos); camera.lookAt(cam.look);
+
+    dio.update(lg, dt, t, { lit, show, lampZ, glow, skyA, room, houseA: mode === 'start' ? 1 : mode === 'intro' ? 1 - .9 * ease((modeT - .2) / 2.4) : .1 * room });
+
+    // ---- 声音 ----
+    sfx.beds({ flame: lit * .55, wind: 0, flow: 0, flurry: 0 });
+
+    // ---- 提示卡 ----
+    tipState.hold = Math.max(0, tipState.hold - dt);
+    $('.sl-tip').classList.toggle('on', tipState.hold > 0);
+    $('.sl-bulb').classList.toggle('glow', hintN >= 1);
+    ui.classList.toggle('playing', mode === 'play');
+
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(loop);
+  const advance = sec => { if (virtualMs === null) virtualMs = last; const n = Math.round(sec * 60); for (let i = 0; i < n && alive; i++) { virtualMs += 1000 / 60; frame(virtualMs); } };
+  const realtime = () => { virtualMs = null; last = performance.now(); };
+  window.__th.dbg = { lg, dio, renderer, camera, advance, realtime, get mode() { return mode; } };
+}
