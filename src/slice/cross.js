@@ -387,7 +387,9 @@ export function startCross(opts = {}) {
   let last = performance.now(), T = 0;
   const introFx = {};
   const base = [.07, .075, .095];
+  let alive = true, back = null;
   function frame(ms) {
+    if (!alive) return;
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; T += dt;
     log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
@@ -512,7 +514,16 @@ export function startCross(opts = {}) {
     const rate = mode !== 'play' ? 40 : busy ? 4 : gesture ? 6 : finT >= 0 ? 1.6 : 3.4;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], rate, dt); cam.look[k] = approach(cam.look[k], shot.look[k], rate, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
-    if (finT > 5.2 && !greeted) {                     // 结尾：一粒光从星上落下，手写 Merry Christmas
+    if (finT > 5.6 && !greeted && window.__noelWindow) {   // 整条旅程：窗上的霜长回来，第 5 关收进窗外那点暖光
+      greeted = true;
+      window.__noelWindow.epilogue({ onCovered: () => {
+        alive = false;
+        removeEventListener('resize', resize); ui.remove(); cv.remove();
+        scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+        renderer.dispose(); log.save();
+      } });
+    }
+    if (finT > 5.2 && !greeted && !window.__noelWindow) {   // 单独打开第 5 关时：一粒光从星上落下，手写 Merry Christmas
       greeted = true;
       const v = new THREE.Vector3(0, starTop(), 0).project(camera);
       import('../art/greeting.js').then(m => m.showGreeting(document.body, { from: [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] }));

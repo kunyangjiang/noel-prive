@@ -15,10 +15,10 @@ const HINT_AT = [30, 55, 85];
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 const AMBER = '#e2bd88';          // 和第 2 关幕布贴近灯的颜色一样
 
-export function startTheatre() {
+export function startTheatre(opts = {}) {
   const q = new URLSearchParams(location.search);
   const PLAYTEST = q.has('playtest');
-  document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');
+  if (!opts.keepStage) document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');   // 从窗穿过来时，窗自己收起
   document.body.style.cssText += ';margin:0;background:#06080c;overflow:hidden;touch-action:none';
   injectCss();
 
@@ -121,6 +121,20 @@ export function startTheatre() {
     $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
   };
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
+  // 从开场的窗穿过来：不再等「轻触，开幕」，那片暖光收进台口，大幕直接拉开
+  if (opts.arrive) {
+    mode = 'intro'; modeT = 0; $('.sl-start').style.display = 'none';
+    const fl = opts.flash;
+    if (fl) {
+      const t0 = performance.now(); fl.style.backgroundColor = 'transparent';
+      const step = () => {
+        const u = Math.min(1, (performance.now() - t0) / 1900), R = Math.max(innerWidth, innerHeight) * 2.2 * (1 - ease(u)) ** 2;
+        fl.style.background = u >= 1 ? 'none' : `radial-gradient(circle at 50% 52%, rgba(255,244,226,${1 - u}) 0, rgba(255,214,160,${1 - u}) ${R * .4}px, rgba(255,180,110,0) ${R + 1}px)`;
+        if (u < 1) requestAnimationFrame(step); else fl.remove();
+      };
+      step();
+    }
+  }
   function segDots() { $('.sl-dots').innerHTML = NAMES.map((s, i) => `<i class="${i === segI ? 'on' : i < segI ? 'past' : ''}"></i>`).join(''); }
   segDots();
 
