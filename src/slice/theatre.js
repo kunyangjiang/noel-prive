@@ -55,6 +55,7 @@ export function startTheatre(opts = {}) {
     return out;
   }
   let globeBlend = 0;
+  const aimCam = camera.clone(), aimLook = new THREE.Vector3(), aimShot = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
   const peek = { on: false, t: 0, armed: true, dwell: 0, v: 0, quiet: 9 };
   function gameShot(out) {
     const lampX = X(lg.L.x), lampY = Y(lg.L.y);
@@ -82,7 +83,7 @@ export function startTheatre(opts = {}) {
   let gesture = null;
   function toPlane(e) {
     ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-    ray.setFromCamera(ndc, camera);
+    ray.setFromCamera(ndc, aimCam);   // 用不带推近的参考镜头换算：镜头推近时手指下的灯笼不会被带着跑
     return ray.ray.intersectPlane(plane, hit) ? { x: dx(hit.x), y: dy(hit.y) } : null;
   }
   cv.addEventListener('pointerdown', e => {
@@ -203,6 +204,7 @@ export function startTheatre(opts = {}) {
     else gameShot(shot);
     // 灯笼在墙上那幅油画旁停稳一会儿：镜头慢慢推近看一眼，再慢慢回来。
     // 惊鸟时不推：鸟在附近、灯在快速移动、鸟在飞，都不算"停下来看画"。灯离开后才会再推。
+    aimShot.pos.copy(shot.pos); aimShot.look.copy(shot.look);
     let want = 0;
     if (mode === 'play' && lit > .5) {
       const dP = Math.hypot(lg.L.x - 63, lg.L.y - 497);
@@ -210,7 +212,7 @@ export function startTheatre(opts = {}) {
       const birdNear = peek.quiet < 3 || Math.hypot(lg.bird.x - lg.L.x, lg.bird.y - lg.L.y) < 150;
       const calm = dP < 82 && lg.S.speed < 25 && !birdNear;
       peek.dwell = calm ? peek.dwell + dt : 0;
-      if (peek.armed && peek.dwell > 1.2) { peek.on = true; peek.t = 0; peek.armed = false; }
+      if (peek.armed && peek.dwell > .5) { peek.on = true; peek.t = 0; peek.armed = false; }
       if (dP > 135) peek.armed = true;
       if (peek.on && (dP > 95 || birdNear || lg.S.speed > 60 || peek.t > 5)) peek.on = false;
       if (peek.on) { peek.t += dt; want = 1; }
@@ -232,6 +234,10 @@ export function startTheatre(opts = {}) {
     const r = mode === 'start' || mode === 'intro' ? 50 : mode === 'finale' ? 3 : 2.2;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], r, dt); cam.look[k] = approach(cam.look[k], shot.look[k], r === 50 ? 50 : 2.6, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
+    ['x', 'y', 'z'].forEach(k => { aimCam.position[k] = approach(aimCam.position[k], aimShot.pos[k], r, dt); aimLook[k] = approach(aimLook[k], aimShot.look[k], r === 50 ? 50 : 2.6, dt); });
+    if (peek.v === 0 && mode !== 'finale') { aimCam.position.copy(cam.pos); aimLook.copy(cam.look); }
+    aimCam.lookAt(aimLook); aimCam.updateMatrixWorld();
+    aimCam.projectionMatrix.copy(camera.projectionMatrix); aimCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
 
     dio.update(lg, dt, t, { lit, show, lampZ, glow, skyA, room, houseA: mode === 'start' ? 1 : mode === 'intro' ? 1 - .9 * ease((modeT - .2) / 2.4) : .1 * room });
 

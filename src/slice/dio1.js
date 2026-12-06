@@ -437,15 +437,55 @@ function catRun(g) {
   P(g, [[6.4, 1], [7.8, 1.6], [6.6, 2.4]]); g.fillStyle = '#c86a6a'; g.fill();
   g.restore();
 }
+// 伏低跟光斑：身子贴地、肩胛骨耸起、头压低往前看；两张剪影交替迈腿
+function catStalk(g, step) {
+  const leg = (hx, hy, kx, ky, fx, c) => {
+    g.beginPath(); g.moveTo(hx, hy); g.lineTo(kx, ky); g.lineTo(fx, -.9);
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = 4.4; g.stroke(); g.strokeStyle = c; g.lineWidth = 3.4; g.stroke();
+    g.beginPath(); g.ellipse(fx + 1, -.9, 2.2, 1.1, 0, 0, 7); inkFill(g, CAT.light, INK, .4);
+  };
+  const A = step ? 1 : -1;
+  // 远侧的两条腿（颜色暗一点）
+  leg(10, -9, 11 - 3 * A, -4, 12 - 6 * A, '#a24e1a');
+  leg(-11, -9, -16 + 2 * A, -5, -12 + 5 * A, '#a24e1a');
+  // 尾巴：低低地拖在后面，尾尖翘一下
+  g.beginPath(); g.moveTo(-16, -11); g.bezierCurveTo(-24, -10, -30, -8, -34, -9.5); g.bezierCurveTo(-36, -10.5, -36.5, -13, -35, -14);
+  g.lineTo(-33.4, -13); g.bezierCurveTo(-34, -11.5, -33, -11, -31, -10.8); g.bezierCurveTo(-26, -11.6, -21, -13.4, -16, -14); g.closePath(); inkFill(g, '#d07028', INK, .6);
+  const body = () => { g.beginPath(); g.moveTo(-19, -10); g.bezierCurveTo(-20, -15.5, -12, -16.5, -3, -15); g.bezierCurveTo(3, -14.5, 6, -18, 10, -17.5); g.bezierCurveTo(15, -17, 17, -13, 16, -9.5); g.bezierCurveTo(10, -6.5, 0, -6.8, -8, -7); g.bezierCurveTo(-15, -7, -18.5, -7.5, -19, -10); g.closePath(); };
+  body(); inkFill(g, lin(g, 0, -18, 0, -6, [[0, '#ec9244'], [1, '#b5581e']]));
+  catStripes(g, body, [-20, -18, 17, -6], [[-14, -16, -12, -11, -15, -7, 2], [-6, -16, -4, -11, -7, -7, 2], [2, -16, 4, -11, 1, -7, 2], [9, -18, 10, -13, 8, -8, 1.8]]);
+  body(); g.strokeStyle = INK; g.lineWidth = .7; g.stroke();
+  // 近侧的两条腿
+  leg(11, -9, 12 + 3 * A, -4.5, 13 + 6 * A, '#d9782d');
+  leg(-12, -9, -17 - 2 * A, -5, -13 - 5 * A, '#d9782d');
+  // 头：压低、往前，耳朵向后贴
+  g.save(); g.translate(21, -12);
+  g.beginPath(); g.ellipse(0, 0, 7.4, 6.2, .05, 0, 7); inkFill(g, lin(g, 0, -6, 0, 6, [[0, '#ee9446'], [1, '#c8682c']]));
+  ear(g, -4.4, -3.6, -1.15, .9); ear(g, 1.2, -5, -.8, .9);
+  g.beginPath(); g.ellipse(3.6, 2.4, 3.8, 2.6, 0, 0, 7); g.fillStyle = CAT.light; g.fill();
+  g.beginPath(); g.ellipse(3, -1, 1.9, 1.3, 0, 0, 7); inkFill(g, CAT.eye, INK, .45); g.beginPath(); g.ellipse(3.2, -1, .9, 1.2, 0, 0, 7); g.fillStyle = INK; g.fill();
+  P(g, [[6.4, 1], [7.8, 1.6], [6.6, 2.4]]); g.fillStyle = '#c86a6a'; g.fill();
+  g.restore();
+}
 function buildCat() {
   const root = new THREE.Group();
   const poses = {
     sleep: card({ x0: -28, y0: -26, x1: 24, y1: 3, px: 6, draw: catSleep }),
     sit: card({ x0: -22, y0: -46, x1: 18, y1: 4, px: 6, draw: catSit }),
     run: card({ x0: -38, y0: -32, x1: 32, y1: 2, px: 6, draw: catRun }),
+    stalkA: card({ x0: -38, y0: -22, x1: 30, y1: 2, px: 6, draw: g => catStalk(g, 0) }),
+    stalkB: card({ x0: -38, y0: -22, x1: 30, y1: 2, px: 6, draw: g => catStalk(g, 1) }),
   };
+  // 眼睛反光：猫守着拉环、朝鸟扑的时候，黑暗里亮起两点（灯举高时地板很暗，靠这个看见它）
+  const eyes = new THREE.Group(), eyeMat = new THREE.MeshBasicMaterial({ color: 0xe8f080, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const haloMat = eyeMat.clone(); haloMat.color.set(0xc8a040);
+  [[5.6, -31.6], [12.4, -31.8]].forEach(([x, y]) => {
+    const e = new THREE.Mesh(new THREE.CircleGeometry(1.9 * U, 12), eyeMat); e.position.set(x * U, -y * U, .004); eyes.add(e);
+    const h = new THREE.Mesh(new THREE.CircleGeometry(6 * U, 16), haloMat); h.position.set(x * U, -y * U, .003); eyes.add(h);
+  });
   Object.values(poses).forEach(m => { m.visible = false; root.add(m); });
-  return { root, poses };
+  poses.sit.add(eyes);
+  return { root, poses, eyeMat, haloMat };
 }
 
 // ---------- 鸟：知更鸟（红胸），身子 + 能扇的翅膀；睡觉时缩成一团 ----------
@@ -710,16 +750,23 @@ export function buildDio1() {
     moon.intensity = (.12 + 1.25 * (S.curtain || 0)) * room;
     hemi.intensity = .2 * (.4 + .6 * room);
     // 猫
-    const pose = C.mode === 'sleep' ? 'sleep' : C.run ? 'run' : 'sit';
+    // 伏低时按步子换两张迈腿的剪影
+    const pose = C.mode === 'sleep' ? 'sleep' : C.gait === 'stalk' ? (Math.floor(C.stepT + .5) % 2 ? 'stalkB' : 'stalkA') : C.gait === 'run' ? 'run' : 'sit';
     if (pose !== catPose) { Object.entries(cat.poses).forEach(([k, m]) => { m.visible = k === pose; }); catPose = pose; }
     const lift = Math.sin(C.jump * Math.PI) * 26;
     cat.root.position.x = X(C.x); cat.root.position.y = Y(C.y - lift);
     cat.root.scale.x = C.face < 0 ? -1 : 1;
     // 纸剧场的人物是推着走的：跑的时候一颠一颠、身子前后晃
-    const bob = C.run ? Math.abs(Math.sin(t * 16)) * 2.2 : 0;
-    cat.root.position.y += bob * U;
-    cat.root.rotation.z = C.run ? Math.sin(t * 16) * .06 : C.jump > 0 ? -.25 * Math.sin(C.jump * Math.PI) * (C.face) : 0;
+    // 伏低跟光斑：身子压扁、步子小而慢；扑鸟：后腿蹬起、身子朝上仰
+    const bob = C.run ? Math.abs(Math.sin(t * 16)) * 2.2 : C.stalk ? Math.abs(Math.sin(C.stepT * Math.PI)) * .9 : 0;
+    const sw = Math.sin(Math.min(1, C.swipe) * Math.PI);
+    cat.root.position.y += (bob + sw * 9) * U;
+    cat.root.scale.y = 1 + sw * .08;
+    cat.root.rotation.z = C.run ? Math.sin(t * 16) * .06 : C.stalk ? Math.sin(C.stepT * Math.PI * 2) * .015
+      : C.swipe > 0 ? .45 * sw * C.face : C.jump > 0 ? -.25 * Math.sin(C.jump * Math.PI) * (C.face) : 0;
     const look = C.look > 0 ? .08 : 0; cat.poses.sit.rotation.z = look * (C.face < 0 ? -1 : 1);
+    const eyeGlow = Math.max(C.swipe, Math.min(1, C.look)) * (C.mode === 'sleep' ? 0 : 1);
+    cat.eyeMat.opacity = eyeGlow * .95; cat.haloMat.opacity = eyeGlow * .28;
     if (pose === 'sleep') cat.poses.sleep.scale.y = 1 + Math.sin(t * 2.2) * .025;
     // 鸟
     const flying = B.mode === 'fly';

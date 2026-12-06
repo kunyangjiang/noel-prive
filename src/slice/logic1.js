@@ -1,6 +1,6 @@
 // 第 1 关 · 窗台（纸剧场）的规则：从 greybox/l1.js 移植，不含画面。
 // 规则：你只能移动光，碰不到任何东西。
-//   猫：地上的光斑静止下来，它就扑过去；光斑暗了，它就蜷在被灯烤暖的那块地板上睡（不回凳子，不限时）。
+//   猫：醒着时伏低身子一路跟着地上移动的光斑（光斑在哪它就跟到哪），光斑停下来它就扑上去；光斑暗了，它就蜷在被灯烤暖的那块地板上睡（不回凳子，不限时）。
 //   鸟：灯靠近就飞走，飞向“离灯最远、而且离猫不近”的栖点；最想去的拉环被猫守着时，先扑过去再被吓开。
 //   窗帘：鸟落到拉绳末端的环上，环被拉下，窗帘拉开。
 // 第二段：灯的热融掉雪景球上的霜；霜化开后，球里的小太阳跟着灯走，绕球半圈本关结束。
@@ -28,7 +28,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 export function createLogic1({ log, fx = {} }) {
   const F = name => (...a) => fx[name] && fx[name](...a);
   const L = { x: 195, y: 430, tx: 195, ty: 430, lit: 0 };
-  const cat = { x: CAT_HOME, y: STOOL.top, stool: true, mode: 'sleep', face: -1, dim: 0, jump: 0, look: 0, pounced: false, target: CAT_HOME, run: 0, batT: 3 };
+  const cat = { x: CAT_HOME, y: STOOL.top, stool: true, mode: 'sleep', face: -1, dim: 0, jump: 0, look: 0, pounced: false, target: CAT_HOME, run: 0, batT: 3, stalk: 0, swipe: 0, gait: 'sleep', gaitHold: 0, stepT: 0 };
   const bird = { p: 1, mode: 'sleep', fly: null, cool: 0, head: 0, lookRing: 0, x: PERCH[1].x, y: PERCH[1].y, flap: 0 };
   const S = { phase: 'room', ringA: 0, ringV: 0, pull: 0, curtain: 0, rodDip: 0, frost: 1, sunSweep: 0, lastAng: null, globeT: 0, poolStill: 0, pool: 0, finished: false, glint: 0, speed: 0 };
   const perch = PERCH.map(p => ({ ...p }));
@@ -71,25 +71,41 @@ export function createLogic1({ log, fx = {} }) {
     if (cat.mode === 'sleep') {
       if (S.poolStill > .5 && near) { cat.mode = 'chase'; cat.target = clamp(L.x, 20, 370); F('wake')(); log.state('猫醒了'); }
     } else {
-      if (S.poolStill > .45) { cat.mode = 'chase'; cat.target = clamp(L.x, 20, 370); }
+      // 醒着、地上的光斑够亮：目标一直是光斑（不必等它停下）
+    if (S.pool > .45) { cat.mode = 'chase'; cat.target = clamp(L.x, 20, 370); }
       // 光斑暗下去一会儿：猫在原地蜷起来睡（地板被灯烤暖了）。不回凳子，所以不用抢时间。
       if (cat.mode === 'chase' && cat.dim > 1.6 && Math.abs(cat.target - cat.x) < 3) {
         cat.mode = 'sleep'; F('purr')(true); setTimeout(() => F('purr')(false), 2500);
         log.state(cat.stool ? '猫在凳子上睡回去' : '猫蜷在暖地板上睡着');
       }
     }
-    cat.run = 0;
+    cat.swipe = Math.max(0, cat.swipe - dt * 2.2);
+    // 步态：先算"想要"的姿势，同一个想法持续 0.2 秒才真的换剪影，免得两种姿势来回闪
+    let want = cat.mode === 'sleep' ? 'sleep' : 'sit';
     if (cat.mode === 'chase') {
+      const moving = S.pool > .45 && S.poolStill < .3;   // 光斑还在动：伏低一步步跟；停下：冲过去扑
       const goX = cat.target;
       if (cat.stool && Math.abs(goX - CAT_HOME) > 10) { cat.stool = false; cat.jump = 1; F('hop')(); }   // 跳下凳子
       if (!cat.stool) {
         const ddx = goX - cat.x;
-        if (Math.abs(ddx) > 2) { cat.face = Math.sign(ddx); cat.x += Math.sign(ddx) * Math.min(Math.abs(ddx), 150 * dt); cat.run = 1; cat.pounced = false; }
-        else if (!cat.pounced) { cat.pounced = true; cat.jump = .7; F('pounce')(); if (Math.abs(cat.x - CAT_HOME) > 120) log.state('猫被光斑引开'); }
+        want = moving ? 'stalk' : Math.abs(ddx) > 2 ? 'run' : 'sit';
+        if (Math.abs(ddx) > 2 && cat.gait !== 'sit') {
+          let sp = 150;
+          if (cat.gait === 'stalk') {       // 伏低：一步一蹭，迈腿时往前、落脚时几乎停住
+            cat.stepT += dt * 2.6; const s1 = Math.sin(cat.stepT * Math.PI);
+            sp = 120 * (.12 + s1 * s1);
+          }
+          cat.face = Math.sign(ddx); cat.x += Math.sign(ddx) * Math.min(Math.abs(ddx), sp * dt);
+          if (Math.abs(ddx) > 14) cat.pounced = false;
+        }
+        else if (Math.abs(ddx) <= 2 && !cat.pounced && !moving) { cat.pounced = true; cat.jump = .7; F('pounce')(); if (Math.abs(cat.x - CAT_HOME) > 120) log.state('猫被光斑引开'); }
         // 跑回凳子底下：跳上去
         if (Math.abs(cat.x - CAT_HOME) < 3 && Math.abs(goX - CAT_HOME) < 10 && !cat.stool) { cat.stool = true; cat.jump = 1; }
       }
     }
+    if (want === cat.gait || want === 'sleep') { cat.gait = want; cat.gaitHold = 0; }
+    else if ((cat.gaitHold += dt) > .2) { if (want === 'stalk' && cat.gait !== 'stalk') cat.stepT = 0; cat.gait = want; cat.gaitHold = 0; }
+    cat.run = cat.gait === 'run' ? 1 : 0; cat.stalk = cat.gait === 'stalk' ? 1 : 0;
     cat.y = cat.stool ? STOOL.top : FLOOR;
     // 猫在凳子上醒着，偶尔拍一下拉环（窗帘只动一点点）
     if (cat.stool && cat.mode !== 'sleep') { cat.batT -= dt; if (cat.batT < 0) { cat.batT = 3 + Math.random() * 2; swing(2.2); F('bat')(); } }
@@ -104,7 +120,13 @@ export function createLogic1({ log, fx = {} }) {
         const k = Math.min(1, e * 2), k2 = Math.max(0, e * 2 - 1);
         bird.x = k2 ? lerp(f.via.x, f.to.x, k2) : lerp(f.from.x, f.via.x, k);
         bird.y = k2 ? lerp(f.via.y, f.to.y, k2) - Math.sin(k2 * Math.PI) * 50 : lerp(f.from.y, f.via.y, k) - Math.sin(k * Math.PI) * 30;
-        if (k2 > 0 && !f.scared) { f.scared = true; F('scared')(); }
+        if (k2 > 0 && !f.scared) {
+          f.scared = true; F('scared')();
+          // 猫守着拉环：抬身朝鸟扑一爪，让人看见是谁把鸟吓开的
+          if (cat.mode === 'sleep') { cat.mode = 'chase'; cat.target = cat.x; cat.dim = 0; cat.pounced = true; }   // 睡着的也会被惊醒坐起来，地板暗着，过一会儿再睡回去
+          cat.gait = 'sit'; cat.gaitHold = 0;
+          cat.swipe = 1; cat.face = Math.sign(perch[RING].x - cat.x) || cat.face; F('bat')();
+        }
       } else { bird.x = lerp(f.from.x, f.to.x, e); bird.y = lerp(f.from.y, f.to.y, e) - Math.sin(e * Math.PI) * 60; }
       bird.dir = Math.sign((f.via && e < .5 ? f.via.x : f.to.x) - f.from.x) || 1;
       if (f.u >= 1) {
@@ -161,14 +183,14 @@ export function createLogic1({ log, fx = {} }) {
     if (!L.lit) return ['点一下灯笼。'];
     return [
       '你只能移动灯光。鸟怕灯，会飞去离灯最远、又不靠近猫的地方。',
-      '鸟想落到右下角的拉环上拉开窗帘，可猫守在旁边。先把灯放低、停住不动，地上的光斑会把猫引过去。',
+      '鸟想落到右下角的拉环上拉开窗帘，可猫守在旁边。把灯放低，猫会一路跟着地上的光斑走，光斑停下它就扑上去。',
       '把猫引到左边，等灯拿高它会在那里睡着；再把灯移到鸟旁边惊它，它就会落到拉环上。',
     ];
   }
 
   function reset() {
     Object.assign(L, { x: 195, y: 430, tx: 195, ty: 430 });
-    Object.assign(cat, { x: CAT_HOME, y: STOOL.top, stool: true, mode: 'sleep', face: -1, dim: 0, jump: 0, look: 0, pounced: false, target: CAT_HOME });
+    Object.assign(cat, { x: CAT_HOME, y: STOOL.top, stool: true, mode: 'sleep', face: -1, dim: 0, jump: 0, look: 0, pounced: false, target: CAT_HOME, gait: 'sleep', gaitHold: 0, swipe: 0 });
     Object.assign(bird, { p: 1, mode: 'sleep', fly: null, cool: 0, x: PERCH[1].x, y: PERCH[1].y });
     if (S.phase === 'room') Object.assign(S, { ringA: 0, ringV: 0, pull: 0, curtain: 0 });
   }
