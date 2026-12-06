@@ -1,14 +1,13 @@
 // 左上角一个很淡的小记号（和关卡里「重来这一段」「提示」同一套细线）：点开是「回到上一关」和「从头开始」。
 // 窗前开场时没有进度，不显示；进了第 1 关才出现。「从头开始」要点两次，免得误触把进度清掉。
 import { load, previous, goTo } from './progress.js';
+import { ICONS, ICON_BTN } from './icons.js';
 
 export function mountNav() {
   const css = document.createElement('style');
   css.textContent = `
-  .nv-btn{position:fixed;z-index:60;top:calc(14px + env(safe-area-inset-top));left:12px;width:40px;height:40px;background:none;border:0;padding:0;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .8s}
-  .nv-btn.on{opacity:.5;pointer-events:auto}
-  .nv-btn i{position:absolute;left:12px;width:16px;height:1.6px;background:#9aa3b0;border-radius:1px}
-  .nv-btn i:nth-child(1){top:13px}.nv-btn i:nth-child(2){top:19px}.nv-btn i:nth-child(3){top:25px}
+  .nv-btn{position:fixed;z-index:60;top:calc(14px + env(safe-area-inset-top));left:12px;border:0;padding:0;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .8s;${ICON_BTN};background-image:${ICONS.menu('#f4ecdc')}}
+  .nv-btn.on{opacity:.92;pointer-events:auto}
   .nv-veil{position:fixed;inset:0;z-index:61;display:none}
   .nv-veil.on{display:block}
   .nv-card{position:absolute;left:14px;top:calc(60px + env(safe-area-inset-top));min-width:180px;padding:6px 0;background:rgba(14,18,26,.92);border:1px solid rgba(227,199,124,.4);border-radius:10px;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;opacity:0;transform:translateY(-6px);transition:all .25s}
@@ -20,7 +19,7 @@ export function mountNav() {
   document.head.appendChild(css);
 
   const btn = document.createElement('button');
-  btn.className = 'nv-btn'; btn.setAttribute('aria-label', '章节'); btn.innerHTML = '<i></i><i></i><i></i>';
+  btn.className = 'nv-btn'; btn.setAttribute('aria-label', '章节'); btn.innerHTML = '';
   const veil = document.createElement('div'); veil.className = 'nv-veil';
   veil.innerHTML = '<div class="nv-card"><button data-k="back"></button><button data-k="restart">从头开始</button></div>';
   document.body.append(btn, veil);

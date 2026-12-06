@@ -2,6 +2,7 @@
 // 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头退出球外，灯笼沿窗台走向彩色玻璃钟罩（第 5 关）。
 import * as THREE from 'three';
 import { save as saveProgress } from '../progress.js';
+import { ICONS, ICON_BTN, ICON_INK, ICON_GOLD } from '../icons.js';
 import { X, Y, dx, dy, clamp, approach, C } from './geom.js';
 import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, FLOOR_Y, SILL_Y } from './world.js';
 import { createLogic3 } from './logic3.js';
@@ -539,11 +540,11 @@ export function injectCss() {
   .sl-ui{position:fixed;inset:0;pointer-events:none;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#ece6da}
   .sl-ui button{pointer-events:auto;background:none;border:0;padding:0;cursor:pointer}
   .sl-reset,.sl-bulb,.sl-pt{position:absolute;top:calc(14px + env(safe-area-inset-top));width:40px;height:40px;opacity:0;transition:opacity .6s}
-  .sl-ui.playing .sl-reset,.sl-ui.playing .sl-bulb,.sl-ui.playing .sl-pt{opacity:.55}
-  .sl-reset{left:56px}.sl-reset::before{content:"";position:absolute;inset:11px;border:1.6px solid #9aa3b0;border-radius:50%;border-top-color:transparent}
-  .sl-bulb{right:12px}.sl-bulb::before{content:"";position:absolute;left:13px;top:8px;width:13px;height:16px;border:1.6px solid #9aa3b0;border-radius:50% 50% 40% 40%}
-  .sl-bulb::after{content:"";position:absolute;left:16px;top:27px;width:8px;height:2px;background:#9aa3b0}
-  .sl-bulb.glow{opacity:.95!important;filter:drop-shadow(0 0 6px #ffd98a)}.sl-bulb.glow::before{border-color:#ffd98a}.sl-bulb.glow::after{background:#ffd98a}
+  .sl-ui.playing .sl-reset,.sl-ui.playing .sl-bulb,.sl-ui.playing .sl-pt{opacity:.92}
+  .sl-ui .sl-reset,.sl-ui .sl-bulb{${ICON_BTN}}
+  .sl-reset{left:58px}.sl-ui .sl-reset{background-image:${ICONS.restart(ICON_INK)}}
+  .sl-bulb{right:12px}.sl-ui .sl-bulb{background-image:${ICONS.hint(ICON_INK)}}
+  .sl-ui .sl-bulb.glow{opacity:1!important;background-image:${ICONS.hint(ICON_GOLD)};box-shadow:0 0 0 1px rgba(255,217,138,.6),0 0 12px rgba(255,217,138,.55)}
   .sl-pt{right:56px;color:#9aa3b0;font-size:20px}
   .sl-dots{position:absolute;top:calc(28px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;pointer-events:auto;opacity:0;transition:opacity .6s}
   .sl-ui.playing .sl-dots{opacity:.6}
