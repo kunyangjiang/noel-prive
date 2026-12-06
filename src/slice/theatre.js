@@ -55,6 +55,7 @@ export function startTheatre(opts = {}) {
     return out;
   }
   let globeBlend = 0;
+  const peek = { on: false, t: 0, armed: true };
   function gameShot(out) {
     const lampX = X(lg.L.x), lampY = Y(lg.L.y);
     // 台口全景；镜头轻轻跟着灯，横向一点点转（层与层之间的视差让纸板的厚度出来）
@@ -200,6 +201,19 @@ export function startTheatre(opts = {}) {
     globeBlend = approach(globeBlend, lg.S.pull > 0 ? 1 : 0, .9, dt);
     if (mode === 'start' || mode === 'intro') introShot(mode === 'start' ? 0 : modeT, shot);
     else gameShot(shot);
+    // 灯笼靠近墙上那幅油画：镜头轻轻推近看一眼（颜料被灯照着），停一会儿再回来；灯离开后才会再推
+    if (mode === 'play' && lit > .5) {
+      const dP = Math.hypot(lg.L.x - 63, lg.L.y - 497);
+      if (!peek.on && peek.armed && dP < 82) { peek.on = true; peek.t = 0; peek.armed = false; }
+      if (dP > 135) { peek.armed = true; if (peek.on) peek.t = Math.max(peek.t, 2.4); }
+    }
+    if (peek.on) {
+      peek.t += dt;
+      const k = ease(peek.t / 1.0) * (1 - ease((peek.t - 2.4) / 1.1));
+      frameAt(tmpShot, X(72), Y(494), .46, .52, -.14, .02, Z.deco);
+      shot.pos.lerp(tmpShot.pos, k); shot.look.lerp(tmpShot.look, k);
+      if (peek.t > 3.5 || mode !== 'play') peek.on = false;
+    }
     if (mode === 'finale') {
       // 跟着灯笼看向窗口，然后推进到透光的墙上
       const ft = fin.t, k = ease((ft - 1.6) / 2.2), k2 = ease((ft - 3.6) / 2.6);
