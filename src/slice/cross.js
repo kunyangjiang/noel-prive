@@ -207,7 +207,7 @@ export function startCross(opts = {}) {
 
   // ---------- 结出来的玻璃 ----------
   const crystals = new Map();      // piece.id → 画面
-  let firstReveal = true, finT = -1;
+  let firstReveal = true, finT = -1, greeted = false;
   const magOf = b => (b.d + Math.hypot(b.w.h[0] - b.w.c[0], b.w.h[1] - b.w.c[1], b.w.h[2] - b.w.c[2])) / b.d;
   function makeCrystal(pc, fall) {
     const star = pc.kind === 'star';
@@ -368,7 +368,6 @@ export function startCross(opts = {}) {
   ui.innerHTML = `<div id="cx-start" style="position:absolute;bottom:16%;left:0;right:0;text-align:center;opacity:${opts.arrive ? 0 : .85};transition:opacity .8s">轻触</div>
     <div id="cx-rings" style="position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .25s">${BAND.map((r, i) => `<i style="position:absolute;left:${-r}px;top:${-r}px;width:${2 * r}px;height:${2 * r}px;border-radius:50%;border:1px solid rgba(255,220,170,.35);box-sizing:border-box;transition:background .2s,border-color .2s"></i>`).join('')}</div>
     <div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1s">拖动玻璃外的灯</div>
-    <div id="cx-end" style="position:absolute;bottom:12%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1.5s">验证版到这里结束</div>
     ${PLAYTEST ? '<button id="cx-pt" style="position:absolute;top:12px;right:12px;pointer-events:auto;background:#2a3344;color:#fff;border:0;border-radius:4px;padding:6px 10px">≡</button>' : ''}`;
   document.body.appendChild(ui);
   function hintOff() { ui.querySelector('#cx-hint').style.opacity = '0'; }
@@ -513,7 +512,11 @@ export function startCross(opts = {}) {
     const rate = mode !== 'play' ? 40 : busy ? 4 : gesture ? 6 : finT >= 0 ? 1.6 : 3.4;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], rate, dt); cam.look[k] = approach(cam.look[k], shot.look[k], rate, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
-    ui.querySelector('#cx-end').style.opacity = finT > 6 ? '1' : '0';
+    if (finT > 5.2 && !greeted) {                     // 结尾：一粒光从星上落下，手写 Merry Christmas
+      greeted = true;
+      const v = new THREE.Vector3(0, starTop(), 0).project(camera);
+      import('../art/greeting.js').then(m => m.showGreeting(document.body, { from: [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] }));
+    }
     composer.render(dt);
   }
   requestAnimationFrame(frame);

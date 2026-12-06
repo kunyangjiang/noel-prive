@@ -1,4 +1,4 @@
-// 入口：?scene=ice 直接进冰原（调试用），否则从窗前开始
+// 入口：默认从第 1 关纸剧场开始；?classic 是原来的窗前版；?scene=ice 直接进冰原（调试用）
 const q = new URLSearchParams(location.search);
 if (q.has('cross')) {
   import('./slice/cross.js').then(m => m.startCross());
@@ -28,6 +28,8 @@ if (q.has('cross')) {
     }
     if (q.has('auto')) { const id = setInterval(() => { ice.advance(.006); if (ice.progress >= 1) clearInterval(id); }, 50); }
   });
+} else if (q.has('classic')) {
+  import('./main.js');                     // 原来上线的版本：窗前 → 冰原 → 祝福
 } else {
-  import('./main.js');
+  import('./slice/theatre.js').then(m => m.startTheatre());   // 新流程：第 1 关纸剧场起，一路接到第 5 关
 }
