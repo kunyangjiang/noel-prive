@@ -284,6 +284,17 @@ export function startSlice(opts = {}) {
     trans = { t: 0, next, swapped: false, kind: wool ? 'wool' : 'flurry', T: wool ? 4.4 : 3.3, puffs: 0 };
     mode = 'trans'; log.finish(); log.save(); sfx.swell();
   }
+  // ---------- 交给第 5 关（同一个页面里接着走，声音和试玩记录也接着用） ----------
+  let flashEl = null, alive = true;
+  function handOff() {
+    alive = false; mode = 'gone';
+    removeEventListener('resize', resize);
+    ui.remove(); cv.remove();
+    [room.scene, interior.scene, glassScene].forEach(sc => sc.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }));
+    renderer.dispose();
+    log.save();
+    import('./glass.js').then(m => m.startGlass({ arrive: true, sfx, log, flash: flashEl }));
+  }
   function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); }
 
   // ---------- 主循环 ----------
@@ -352,8 +363,9 @@ export function startSlice(opts = {}) {
   const sunDir = new THREE.Vector3(), cWarm = new THREE.Color(1, .84, .62), cCold = new THREE.Color(.58, .7, 1), tmpC = new THREE.Color();
   // 调试步进：窗口在后台时浏览器会把动画降到每秒一帧，用它按 60 帧推进同一个主循环（只用于检查画面）
   let virtualMs = q.has('freeze') ? performance.now() : null;   // &freeze：只用于截图检查，时间只在调试步进时走
-  function loop(ms) { requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
+  function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
   function frame(ms) {
+    if (!alive) return;
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
     modeT += dt;
 
@@ -389,7 +401,13 @@ export function startSlice(opts = {}) {
         else { interior.inner.remove(dio.group); dio.dispose(); dio = null; interior.inner.add(finale.group); }
       }
       if (trans.next >= 0 && trans.t > trans.T) { if (trans.kind === 'wool') endWool(); trans = null; mode = 'play'; }
-      if (trans && trans.next < 0 && trans.t > 7.5) { trans = null; mode = 'end'; $('.sl-end').classList.add('on'); }
+      // 结尾：球的玻璃变成彩色玻璃；镜头钻进去时，一层深蓝的光盖住画面，交给第 5 关
+      if (trans && trans.next < 0) {
+        shell.glass.material.uniforms.uLead.value = ease((trans.t - 1.2) / 3.6);
+        if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;background:#141c46;opacity:0;pointer-events:none;z-index:5'; document.body.appendChild(flashEl); }
+        flashEl.style.opacity = String(ease((trans.t - 5.0) / 1.3));
+        if (trans.t > 6.5) { trans = null; handOff(); return; }
+      }
     }
 
     // ---- 镜头 ----
@@ -488,7 +506,7 @@ export function startSlice(opts = {}) {
     const p = new THREE.Vector3(0, -1.0, .76).applyMatrix4(shell.base.matrixWorld).project(camera);
     const el = $('.sl-hand'); el.style.left = ((p.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p.y) / 2 * innerHeight) + 'px';
   }
-  window.__sl.dbg = { get lg() { return lg; }, get dio() { return dio; }, interior, renderer, advance, realtime, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
+  window.__sl.dbg = { outro: () => beginOutro(), get lg() { return lg; }, get dio() { return dio; }, interior, renderer, advance, realtime, get mode() { return mode; }, get seg() { return segI; }, cam, camera, lampBounds };
 }
 
 export function injectCss() {

@@ -1,5 +1,6 @@
 // 材质：木头、黄铜、雪（粉雪/湿雪）、玻璃、天幕。全部程序生成，不用外部贴图。
 import * as THREE from 'three';
+import { STAINED_GLSL } from './stained.js';
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 
@@ -138,13 +139,12 @@ export function toFelt(mat) {
 export function glassMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.FrontSide,
-    uniforms: { uT: { value: 0 }, uTime: { value: 0 }, uLamp: { value: new THREE.Vector3(1, 1, 0) }, uLampWarm: { value: 1 } },
+    uniforms: { uT: { value: 0 }, uTime: { value: 0 }, uLamp: { value: new THREE.Vector3(1, 1, 0) }, uLampWarm: { value: 1 }, uLead: { value: 0 } },
     vertexShader: `varying vec3 vN; varying vec3 vWP; varying vec3 vLP;
       void main(){ vN = normalize(mat3(modelMatrix) * normal); vWP = (modelMatrix * vec4(position,1.0)).xyz; vLP = position;
         gl_Position = projectionMatrix * viewMatrix * vec4(vWP,1.0); }`,
-    fragmentShader: `uniform float uT, uTime, uLampWarm; uniform vec3 uLamp; varying vec3 vN; varying vec3 vWP; varying vec3 vLP;
-      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
-      float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+    fragmentShader: `uniform float uT, uTime, uLampWarm, uLead; uniform vec3 uLamp; varying vec3 vN; varying vec3 vWP; varying vec3 vLP;
+      ${STAINED_GLSL}
       float fbm(vec2 p){ float v=0.0,a=.5; for(int i=0;i<5;i++){ v+=a*n2(p); p*=2.07; a*=.5; } return v; }
       void main(){
         vec3 V = normalize(cameraPosition - vWP), N = normalize(vN);
@@ -173,7 +173,23 @@ export function glassMaterial() {
         vec2 dc = vec2(uv.x * 9.0, uv.y * 9.0 + uTime * .05 * h(floor(uv * 9.0)));
         float drop = smoothstep(.12, .05, length(fract(dc) - .5)) * step(.82, h(floor(dc))) * max(uT, 0.0);
         col = mix(col, vec3(.9,.92,.95), mist); col += vec3(1.0) * drop * .35; a = max(a, mist + drop * .3);
-        gl_FragColor = vec4(col, clamp(a, 0.0, .9));
+        // 第 4 关结尾：球的玻璃一块块变成铅条镶嵌的彩色玻璃（第 5 关的穹顶）
+        if (uLead > 0.0) {
+          // 和第 5 关的穹顶是同一种图案：你马上就要站在它下面
+          vec3 pd = normalize(vLP);
+          float el = abs(asin(clamp(pd.y, -1.0, 1.0))), az = atan(pd.x, pd.z);
+          vec3 glass; float paint, ld, iron, pid;
+          stainedAt(az, el, glass, paint, ld, iron, pid);
+          float show = smoothstep(0.0, .15, uLead - (h(vec2(pid, 7.0)) * .55 + (1.0 - pd.y) * .2));
+          vec3 Ld = normalize(uLamp - vWP);
+          vec3 sc = glass * (.55 + 1.0 * max(dot(-N, Ld), 0.0) + .3 * fres) * 1.3;
+          sc *= 1.0 - .8 * clamp(paint, 0.0, 1.0);
+          sc *= mix(.55, 1.0, smoothstep(.006, .016, ld));
+          float lead = max(1.0 - smoothstep(.004, .006, ld), 1.0 - smoothstep(.009, .012, iron)) * smoothstep(0.0, .3, uLead);
+          col = mix(col, sc, show); a = max(a, show * .9);
+          col = mix(col, vec3(.012,.01,.01), lead); a = max(a, lead * .95);
+        }
+        gl_FragColor = vec4(col, clamp(a, 0.0, .95));
       }`,
   });
 }
