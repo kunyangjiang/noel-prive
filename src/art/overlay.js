@@ -175,12 +175,12 @@ export function createStarGlow(svg, { x, y }) {
 export function createCandleFlames(svg, candles) {
   const g = el(svg, 'g');
   return candles.map(c => {
-    const fg = el(g, 'g', { transform: `translate(${c.x},${c.y - c.h - 2.6})` });
-    const halo = el(fg, 'ellipse', { cx: 0, cy: -2, rx: 3.2, ry: 5, fill: '#f3c77a', opacity: 0 });
+    const fg = el(g, 'g', { transform: `translate(${c.x},${c.y - c.h - 3.2})` });
+    const halo = el(fg, 'ellipse', { cx: 0, cy: -2.6, rx: 4.2, ry: 6.5, fill: '#f3c77a', opacity: 0 });
     const f = el(fg, 'path', { d: FLAME, fill: '#fff2d0', opacity: 0 });
     return {
       update(level, flick) {
-        const s = .5 * level * (.9 + .2 * flick);
+        const s = .65 * level * (.9 + .2 * flick);
         f.setAttribute('transform', `scale(${(s * 1.05).toFixed(3)},${s.toFixed(3)}) translate(0,-1)`);
         f.setAttribute('opacity', Math.min(1, level * 1.5).toFixed(3));
         halo.setAttribute('opacity', (level * .55).toFixed(3));

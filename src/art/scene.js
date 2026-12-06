@@ -96,7 +96,7 @@ export const bandOf = (tier, s) => { const o = findBough(tier, s); return [...o.
 const CANDLE_SPOTS = [[3, 1, 7], [6, -1, 6], [8, 1, 6], [10, -1, 7]];
 export const CANDLES = CANDLE_SPOTS.map(([tier, s, k]) => {
   const [x, y] = findBough(tier, s).b.top[k];
-  return { x: +x.toFixed(1), y: +(y - 1).toFixed(1), h: 9 + (tier % 3), tier, s, k };
+  return { x: +x.toFixed(1), y: +(y - 1).toFixed(1), h: 12 + (tier % 3), tier, s, k };
 });
 export const LANTERN_HOME = { x: 100, y: 690 };
 
@@ -307,10 +307,11 @@ function tree(g) {
   });
   // 蜡烛（烛身是静态画面的一部分，火苗在 overlay）
   CANDLES.forEach(({ x, y, h }) => {
-    el(g, 'path', { d: `M${x-3.4},${y} L${x+3.4},${y} L${x+2.6},${y+2.6} L${x-2.6},${y+2.6} Z`, fill: G });
-    el(g, 'rect', { x: x - 1.7, y: y - h, width: 3.4, height: h, fill: '#e8dcc0' });
-    el(g, 'rect', { x: x - 1.7, y: y - h, width: 1.1, height: h, fill: '#fff6e0', opacity: .7 });
-    el(g, 'line', { x1: x, y1: y - h, x2: x + .4, y2: y - h - 2.2, stroke: INK, 'stroke-width': .7 });
+    el(g, 'path', { d: `M${x-4.4},${y} L${x+4.4},${y} L${x+3.3},${y+3.2} L${x-3.3},${y+3.2} Z`, fill: G });
+    el(g, 'rect', { x: x - 2.2, y: y - h, width: 4.4, height: h, rx: .5, fill: '#e8dcc0' });
+    el(g, 'rect', { x: x - 2.2, y: y - h, width: 1.4, height: h, fill: '#fff6e0', opacity: .7 });
+    el(g, 'path', { d: `M${x+2.2},${y-h} q-.9,1.6 -.4,3.4`, fill: 'none', stroke: '#fff6e0', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .8 });
+    el(g, 'line', { x1: x, y1: y - h, x2: x + .5, y2: y - h - 2.8, stroke: INK, 'stroke-width': .85 });
   });
   // 顶星
   const cx = 195, cy = 146;

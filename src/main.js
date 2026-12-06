@@ -367,7 +367,7 @@ function frame(ms) {
 
   // 灯笼碰到的东西被点燃
   if (hot) {
-    for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 24) lightCandle(c);
+    for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 30) lightCandle(c);
     straws.forEach(s => { if (!s.on && Math.hypot(s.x - lantern.x, s.y - lantern.y) < 22) lightStraw(s); });
     drops.forEach((d, i) => { if (!d.on && Math.hypot(d.x - lantern.x, d.sy - lantern.y) < 26) lightDrop(d, i); });
     if (!carousel.on && Math.hypot(CAROUSEL_WICK.x - lantern.x, CAROUSEL_WICK.y - (lantern.y - 4)) < 26) { carousel.light(); touched(); kindle.paint(CAROUSEL_WICK.x, CAROUSEL_WICK.y - 20, 34, .5); }
