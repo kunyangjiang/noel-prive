@@ -8,6 +8,7 @@ import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, 
 import { createLogic3 } from './logic3.js';
 import { createLogic4 } from './logic4.js';
 import { buildDio3 } from './dio3.js';
+import { attachExtras } from '../extras.js';
 import { buildDio4 } from './dio4.js';
 import { createSfx } from './sfx.js';
 import { createLog, showSummary } from '../greybox/log.js';
@@ -44,6 +45,7 @@ export function startSlice(opts = {}) {
   const shell = buildGlobeShell(); room.scene.add(shell.base);
   const interior = buildGlobeInterior();
   const glassScene = new THREE.Scene(); glassScene.add(shell.glass);
+  const ext = attachExtras('L34', { THREE, base: shell.base, inner: interior.inner });
   const sfx = opts.sfx || createSfx();
   const log = opts.log || createLog(); window.__sl = { log };
 
@@ -490,6 +492,7 @@ export function startSlice(opts = {}) {
     // 球里的东西
     const sunAmt = up && T > -.3 ? 1 : 0;
     if (dio) dio.update(lg, dt, t, sunAmt);
+    ext.update(dt, t, { seg: segI, night });
     if (mode === 'arrive') updateArrive(modeT, dt, t);
     shell.knobGlow.material.opacity = ((!everRocked && segI === 0 && modeT > 20) || (!everTilted && segI === 1)) && mode === 'play' ? .12 + .1 * Math.sin(t * 3.5) : 0;
     $('.sl-hand').classList.toggle('on', mode === 'play' && segI === 1 && !everTilted && modeT > 8);

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
+import { attachExtras } from '../extras.js';
 import { approach } from './geom.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -53,6 +54,7 @@ export function startCross(opts = {}) {
   // ---------- 冰面、钟罩、窗 ----------
   const ice = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.MeshLambertMaterial({ color: 0x1d2a3c }));
   ice.rotation.x = -Math.PI / 2; scene.add(ice);
+  const ext = attachExtras('L5', { THREE, scene });
   // 罩子坐在窗台上：一圈深色木底座，窗台，身后是夜里的窗（只是一个框，图形不抢罩子）
   const wood = new THREE.MeshLambertMaterial({ color: 0x2a1a12 });
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, .1, 72), wood); plinth.position.y = -.05; scene.add(plinth);
@@ -413,6 +415,7 @@ export function startCross(opts = {}) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; T += dt;
     log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
     if (finT >= 0) finT += dt;
+    ext.update(dt, T, { finT });
     modeT += dt;
     tipState.hold = Math.max(0, tipState.hold - dt);
     ui.querySelector('.sl-tip').classList.toggle('on', tipState.hold > 0 && finT < 0);

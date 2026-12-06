@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
+import { attachExtras } from '../extras.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic2, SHELF } from './logic2.js';
 import { buildDio2 } from './dio2.js';
@@ -39,6 +40,7 @@ export function startPuppet(opts = {}) {
   };
   const lg = createLogic2({ log, fx });
   const dio = buildDio2(); scene.add(dio.group);
+  const ext = attachExtras('L2', { THREE, group: dio.group, screen: dio.screenCenter });
 
   let mode = 'start', modeT = 0, hintN = 0, cut = null, lit = 0, dim = 1;
   const startStage = clamp(opts.stage ?? ((+q.get('stage') || 1) - 1), 0, 2);
@@ -239,6 +241,7 @@ export function startPuppet(opts = {}) {
     const fin = cut && cut.last ? ease((cut.t - 1.6) / 1.8) : mode === 'end' ? 1 : 0;
     const jump = cut && cut.last ? ease((cut.t - .5) / 1.2) : mode === 'end' ? 1 : 0;
     dio.update(lg, dt, t, { dim, lit, finale: fin, jump });
+    ext.update(dt, t, { dim });
 
     // ---- 声音 ----
     sfx.beds({ flame: lit * (.45 + (lg.S.near ? .5 : 0)), wind: 0, flow: 0, flurry: 0 });

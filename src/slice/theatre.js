@@ -11,6 +11,7 @@ import { buildDio1, Z } from './dio1.js';
 import { createSfx } from './sfx.js';
 import { createLog, showSummary } from '../greybox/log.js';
 import { injectCss } from './main.js';
+import { attachExtras } from '../extras.js';
 
 const NAMES = ['1-1 窗帘', '1-2 雪景球'];
 const HINT_AT = [30, 55, 85];
@@ -42,6 +43,7 @@ export function startTheatre(opts = {}) {
   };
   const lg = createLogic1({ log, fx });
   const dio = buildDio1(); scene.add(dio.group);
+  const ext = attachExtras('L1', { THREE, group: dio.group, lamp: () => lg.L });
 
   let mode = 'start', modeT = 0, hintN = 0, fin = null, segI = 0;
   log.begin(101, NAMES[0]);
@@ -242,6 +244,7 @@ export function startTheatre(opts = {}) {
     aimCam.lookAt(aimLook); aimCam.updateMatrixWorld();
     aimCam.projectionMatrix.copy(camera.projectionMatrix); aimCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
 
+    ext.update(dt, t);
     dio.update(lg, dt, t, { lit, show, lampZ, glow, skyA, room, houseA: mode === 'start' ? 1 : mode === 'intro' ? 1 - .9 * ease((modeT - .2) / 2.4) : .1 * room });
 
     // ---- 声音 ----

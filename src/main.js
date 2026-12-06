@@ -10,6 +10,7 @@ import { creatureLayer, createBird, createCat, CAT } from './art/creatures.js';
 import { createCarousel, CAROUSEL_WICK } from './art/carousel.js';
 import { createKindle } from './kindle.js';
 import { makeFrost, FROST_RECT } from './frost.js';
+import { attachExtras } from './extras.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
 
@@ -129,6 +130,7 @@ const carousel = createCarousel(critters, audio);
 const bird = createBird(critters, audio);
 const cat = createCat(critters, audio);
 const lanternView = createLantern(over);
+const ext = attachExtras('pro', { over, home: LANTERN_HOME });
 if (DEBUG) window.__dbg = { carousel, lantern, bird, cat };
 const flameViews = createCandleFlames(over, candles);
 const strawViews = createTwinkles(over, straws.map(s => [s.x, s.y, s.A * 1.15]));
@@ -442,6 +444,7 @@ function frame(ms) {
   for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= now) { const f = timers[i].fn; timers.splice(i, 1); f(); }
 
   if (paused) return;
+  ext.update(dt, now, { phase });
   // 门已打开：交给终章
   if (finale.active) {
     finale.frame(t);
