@@ -55,7 +55,7 @@ export function startTheatre(opts = {}) {
     return out;
   }
   let globeBlend = 0;
-  const peek = { on: false, t: 0, armed: true };
+  const peek = { on: false, t: 0, armed: true, dwell: 0, v: 0, quiet: 9 };
   function gameShot(out) {
     const lampX = X(lg.L.x), lampY = Y(lg.L.y);
     // 台口全景；镜头轻轻跟着灯，横向一点点转（层与层之间的视差让纸板的厚度出来）
@@ -201,18 +201,25 @@ export function startTheatre(opts = {}) {
     globeBlend = approach(globeBlend, lg.S.pull > 0 ? 1 : 0, .9, dt);
     if (mode === 'start' || mode === 'intro') introShot(mode === 'start' ? 0 : modeT, shot);
     else gameShot(shot);
-    // 灯笼靠近墙上那幅油画：镜头轻轻推近看一眼（颜料被灯照着），停一会儿再回来；灯离开后才会再推
+    // 灯笼在墙上那幅油画旁停稳一会儿：镜头慢慢推近看一眼，再慢慢回来。
+    // 惊鸟时不推：鸟在附近、灯在快速移动、鸟在飞，都不算"停下来看画"。灯离开后才会再推。
+    let want = 0;
     if (mode === 'play' && lit > .5) {
       const dP = Math.hypot(lg.L.x - 63, lg.L.y - 497);
-      if (!peek.on && peek.armed && dP < 82) { peek.on = true; peek.t = 0; peek.armed = false; }
-      if (dP > 135) { peek.armed = true; if (peek.on) peek.t = Math.max(peek.t, 2.4); }
+      peek.quiet = lg.bird.mode === 'fly' ? 0 : peek.quiet + dt;   // 刚惊过鸟，玩家在想下一步，不打扰
+      const birdNear = peek.quiet < 3 || Math.hypot(lg.bird.x - lg.L.x, lg.bird.y - lg.L.y) < 150;
+      const calm = dP < 82 && lg.S.speed < 25 && !birdNear;
+      peek.dwell = calm ? peek.dwell + dt : 0;
+      if (peek.armed && peek.dwell > 1.2) { peek.on = true; peek.t = 0; peek.armed = false; }
+      if (dP > 135) peek.armed = true;
+      if (peek.on && (dP > 95 || birdNear || lg.S.speed > 60 || peek.t > 5)) peek.on = false;
+      if (peek.on) { peek.t += dt; want = 1; }
     }
-    if (peek.on) {
-      peek.t += dt;
-      const k = ease(peek.t / 1.0) * (1 - ease((peek.t - 2.4) / 1.1));
-      frameAt(tmpShot, X(72), Y(494), .46, .52, -.14, .02, Z.deco);
+    peek.v = clamp(peek.v + (want ? dt : -dt) / 1.8, 0, 1);
+    if (peek.v > 0) {
+      const k = ease(peek.v);
+      frameAt(tmpShot, X(70), Y(494), .62, .7, -.1, .02, Z.deco);
       shot.pos.lerp(tmpShot.pos, k); shot.look.lerp(tmpShot.look, k);
-      if (peek.t > 3.5 || mode !== 'play') peek.on = false;
     }
     if (mode === 'finale') {
       // 跟着灯笼看向窗口，然后推进到透光的墙上
