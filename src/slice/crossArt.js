@@ -14,6 +14,7 @@ const V = a => new THREE.Vector3(a[0], a[1], a[2]);
 export function buildDome(windows, winR) {
   const u = {
     uLamp: { value: new THREE.Vector3(0, .3, -1) }, uTime: { value: 0 }, uAll: { value: 0 },
+    uRipP: { value: new THREE.Vector3(0, 0, 1) }, uRipT: { value: -1 },     // 鹿穿过玻璃时荡开的一圈
     uWin: { value: windows.map(w => new THREE.Vector4(...V(w.c).normalize().toArray(), Math.cos(winR(w)))) },
   };
   const back = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64, Math.PI, Math.PI, 0, Math.PI / 2), new THREE.ShaderMaterial({
@@ -60,7 +61,7 @@ export function buildDome(windows, winR) {
   const front = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48, 0, Math.PI, 0, Math.PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: u,
     vertexShader: 'varying vec3 vP, vV; void main(){ vP = position; vec4 w = modelMatrix * vec4(position, 1.0); vV = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform vec3 uLamp; uniform float uAll; varying vec3 vP, vV;
+    fragmentShader: `uniform vec3 uLamp, uRipP; uniform float uAll, uRipT; varying vec3 vP, vV;
       void main(){
         vec3 d = normalize(vP);
         float el = asin(clamp(d.y, -1.0, 1.0)), az = atan(d.x, d.z), cw = cos(el);
@@ -70,6 +71,11 @@ export function buildDome(windows, winR) {
         float fres = pow(1.0 - abs(dot(normalize(vV), d)), 3.0);
         vec3 col = vec3(.5, .6, .75) * (.02 + .25 * fres) + vec3(1.0, .7, .4) * uAll * .05;
         float a = .03 + .25 * fres + lead * .45;
+        if (uRipT >= 0.0) {
+          float rd = acos(clamp(dot(d, uRipP), -1.0, 1.0)), rr = .03 + uRipT * .5;
+          float ring = exp(-pow((rd - rr) * 26.0, 2.0)) * exp(-uRipT * 2.4) + exp(-pow((rd - rr * .55) * 34.0, 2.0)) * exp(-uRipT * 3.5) * .5;
+          col += vec3(.8, .9, 1.0) * ring * .7; a += ring * .35;
+        }
         gl_FragColor = vec4(mix(col, vec3(.015), lead), a);${TAIL}
       }`,
   }));

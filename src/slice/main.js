@@ -404,11 +404,15 @@ export function startSlice(opts = {}) {
       if (trans.kind === 'wool') woolTransition(trans, dt);
       if (!trans.swapped && trans.next >= 0 && trans.t > (trans.kind === 'wool' ? 1.5 : 3.0)) { trans.swapped = true; startSeg(trans.next); }
       if (trans.next >= 0 && trans.t > trans.T) { if (trans.kind === 'wool') endWool(); trans = null; mode = 'play'; }
-      // 结尾：雪景球还是透明的；镜头退到房间里，灯笼沿窗台往右走（那边是第 5 关的钟罩），画面暗下去，交给第 5 关
+      // 结尾：雪景球还是透明的；镜头退到房间里，灯笼沿窗台往右走（那边是第 5 关的钟罩）。
+      // 镜头追上灯笼，它的光越来越大、铺满画面；第 5 关从同一团光里开始，光收回到那边的灯里（不黑场）
       if (trans && trans.next < 0) {
-        if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;background:#07090f;opacity:0;pointer-events:none;z-index:5'; document.body.appendChild(flashEl); }
-        flashEl.style.opacity = String(ease((trans.t - 4.6) / 1.2));
-        if (trans.t > 6.0) { trans = null; handOff(); return; }
+        if (!flashEl) { flashEl = document.createElement('div'); flashEl.dataset.kind = 'light'; flashEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5'; document.body.appendChild(flashEl); }
+        const v = lantern.group.position.clone().project(camera), x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+        const k = ease((trans.t - 4.0) / 1.9), R = 30 + k * k * Math.max(innerWidth, innerHeight) * 2.2;
+        flashEl.style.background = k <= 0 ? 'none' : `radial-gradient(circle at ${x}px ${y}px, rgba(255,244,226,${.35 + .65 * k}) 0, rgba(255,214,160,${k}) ${R * .4}px, rgba(255,180,110,0) ${R}px)`;
+        flashEl.style.backgroundColor = `rgba(255,236,206,${ease((trans.t - 5.6) / .4)})`;
+        if (trans.t > 6.05) { trans = null; handOff(); return; }
       }
     }
 
@@ -443,6 +447,9 @@ export function startSlice(opts = {}) {
         gameShot(shotTmp);
         shotTmp.pos.lerp(OUT_POS, u1); shotTmp.look.lerp(OUT_LOOK, u1);
         shotTmp.pos.x += 1.4 * u2; shotTmp.look.x += 1.9 * u2; shotTmp.look.y -= .3 * u2;
+        // 最后追上灯笼
+        const u3 = ease((tt - 4.0) / 2.0);
+        if (u3 > 0) { shotTmp.look.lerp(lantern.group.position, u3); shotTmp.pos.lerp(lantern.group.position.clone().add(new THREE.Vector3(-.3, .15, 1.6)), u3 * .7); }
       }
       if (!cam.frozenAt || mode !== 'play') { cam.pos.x = approach(cam.pos.x, shotTmp.pos.x, 2.2, dt); cam.pos.y = approach(cam.pos.y, shotTmp.pos.y, 2.2, dt); cam.pos.z = approach(cam.pos.z, shotTmp.pos.z, 2.2, dt); cam.look.x = approach(cam.look.x, shotTmp.look.x, 2.6, dt); cam.look.y = approach(cam.look.y, shotTmp.look.y, 2.6, dt); cam.look.z = approach(cam.look.z, shotTmp.look.z, 2.6, dt); }
     }

@@ -15,6 +15,7 @@ import { createLog, showSummary } from '../greybox/log.js';
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 const V = a => new THREE.Vector3(a[0], a[1], a[2]);
 const SNAP_PX = 46;          // 手指离灯位多近（屏幕像素）就吸过去
+const BAND = [44, 82, 130];  // 吸住以后手指离窗多远：近 / 中 / 远 / 再远就脱开（往哪个方向拉都算）
 
 // opts：从第 4 关接过来时带 { arrive, sfx, log, flash }；单独打开 ?cross 时先停在窗台的远景上，轻触开始
 export function startCross(opts = {}) {
@@ -36,6 +37,8 @@ export function startCross(opts = {}) {
   composer.addPass(bloom); composer.addPass(new OutputPass());
   const sfx = opts.sfx || createSfx();
   const log = opts.log || createLog(); log.begin(552, '5 叠树（验证）');
+  // ?cross&arrive：单独看"从第 4 关接过来"的后半段（画面从一团灯光开始）
+  if (!opts.arrive && q.has('arrive')) { opts = { ...opts, arrive: true, flash: Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:none;z-index:5;background:#ffeccd' }) }; opts.flash.dataset.kind = 'light'; document.body.appendChild(opts.flash); }
   const flash = opts.flash || null;
   // mode：start（远景，等轻触）→ intro（鹿跳进罩子、镜头推进去）→ play
   let mode = opts.arrive ? 'intro' : 'start', modeT = 0;
@@ -84,7 +87,63 @@ export function startCross(opts = {}) {
   const deerHold = new THREE.Group(); deerHold.position.copy(DEER_HOME); deerHold.rotation.y = faceTo(DEER_HOME, new THREE.Vector3()); deerHold.scale.setScalar(.24); scene.add(deerHold);
   // 开场：鹿在窗台上，从罩子右前方走过来，跳过玻璃，落在冰面上那个空圈旁边
   const D_START = new THREE.Vector3(2.3, SILL_Y, 1.3), D_EDGE = new THREE.Vector3(1.32, SILL_Y, .5);
+  const J_UP = 2.7, J_LAND = 3.45;
+  // 跳的姿势：在走路动画之上再摆一层（只在开场用）。腿：hip.z 正 = 往前抬；前腿 knee.z 负 = 往后折，后腿 knee.z 正 = 往前折
+  const bump = (x, a, b) => x <= a || x >= b ? 0 : Math.sin((x - a) / (b - a) * Math.PI);
+  const sstep = (a, b, x) => ease((x - a) / (b - a));
+  function poseJump(t) {
+    const L = DP.legs, setLeg = (l, hip, knee, k) => { l.hip.rotation.z += (hip - l.hip.rotation.z) * k; l.knee.rotation.z += (knee - l.knee.rotation.z) * k; };
+    let ty = 0, pitch = 0, roll = 0, neck = 0, headY = 0, headX = 0, ear = 0, tail = 0;
+    if (t > 50) { DP.torso.rotation.set(0, 0, 0); DP.head.rotation.x = 0; if (TAIL) TAIL.rotation.x = 0; return; }
+    const wph = t * 6 * 1.4;
+    // 走：步子轻快，每一步点一下头，尾巴跟着甩；快到的时候放慢
+    const walkK = t > .4 && t < 1.95 ? 1 - sstep(1.6, 1.95, t) : 0;
+    neck += Math.sin(wph * 2) * .1 * walkK; tail += Math.sin(wph * 2 + 1) * .5 * walkK; ty += Math.abs(Math.sin(wph)) * .02 * walkK;
+    // 停下：竖起耳朵，抬头望罩子，歪一下头（好奇），前蹄在窗台上刨一下
+    const stop = bump(t, 1.85, J_UP + .1);
+    neck -= .4 * stop; ear += .6 * stop; headX += .3 * bump(t, 1.95, 2.45);
+    const paw = bump(t, 2.1, 2.45);
+    if (paw > 0) setLeg(L[0], .75, -1.3, paw);
+    tail += .6 * bump(t, 2.3, 2.6) * Math.sin(t * 40);
+    // 蹲：身体往下沉、往后坐，四条腿都弯，耳朵往后贴
+    const cr = t < J_UP ? sstep(2.35, J_UP, t) : 1 - sstep(J_UP, J_UP + .1, t);
+    if (cr > 0) { ty -= .14 * cr; pitch += .16 * cr; ear -= .5 * cr; L.forEach(l => setLeg(l, l.front ? .35 : -.5, l.front ? -.8 : 1.0, cr)); }
+    // 空中：先抬头、前腿收紧、后腿蹬直；越过最高点后伸脖子看落点、前腿往前伸去接地
+    const j = (t - J_UP) / (J_LAND - J_UP);
+    if (j > 0 && j < 1) {
+      pitch += .5 * Math.cos(j * Math.PI) - .05;
+      L.forEach(l => {
+        if (l.front) setLeg(l, j < .5 ? 1.15 : .3 + .4 * (1 - j), j < .5 ? -1.9 : -.15, 1);
+        else setLeg(l, j < .3 ? -1.0 : .7, j < .3 ? .05 : 1.4, 1);
+      });
+      neck += .3 * Math.cos(j * Math.PI) - .1; ear -= .8; tail += .8 * (1 - j);
+    }
+    // 落地：前腿先着地一沉，再弹起来；接着轻快地蹦两小步
+    const ld = t - J_LAND;
+    if (ld > 0 && ld < .5) { const s = Math.exp(-ld * 8) * (.6 + .4 * Math.cos(ld * 20)); ty -= .1 * s; pitch -= .12 * s; L.forEach(l => setLeg(l, l.front ? -.2 : .3, l.front ? -.6 : .7, Math.min(1, s * 1.4))); }
+    [[.45, .22], [.75, .18]].forEach(([at, d]) => {
+      const h = bump(ld, at, at + d);
+      if (h > 0) { ty += .07 * h; pitch += .1 * Math.cos(((ld - at) / d) * Math.PI) * h; L.forEach(l => setLeg(l, l.front ? .5 : -.4, l.front ? -.9 : .8, h)); tail += .5 * h; }
+    });
+    // 抖一抖身上的雪（从头到尾巴一阵抖）
+    const sh = ld - 1.15;
+    if (sh > 0 && sh < .6) { const k = 1 - sh / .6; roll += Math.sin(sh * 36) * .15 * k; headY += Math.sin(sh * 36 + .8) * .45 * k; ear += Math.sin(sh * 36 + 1.6) * .8 * k; tail += Math.sin(sh * 36 + 2.4) * .6 * k; }
+    // 环顾：先往左看、歪头，停一下，再往右看，耳朵跟着转，最后看回中间那片空地
+    const lk = ld - 1.9;
+    if (lk > 0 && lk < 2.4) {
+      const a = sstep(0, .35, lk) * (1 - sstep(.9, 1.2, lk)), b = sstep(1.1, 1.45, lk) * (1 - sstep(2.0, 2.4, lk));
+      headY += .8 * a - .75 * b; headX += .25 * a - .2 * b; ear += .4 * (a + b) * Math.sin(lk * 9); neck -= .15 * (a + b);
+      tail += .5 * bump(lk, 1.0, 1.25) * Math.sin(lk * 50);
+    }
+    DP.torso.position.y += ty; DP.torso.rotation.z = pitch; DP.torso.rotation.x = roll;
+    DP.neck.rotation.z += neck; DP.head.rotation.y += headY; DP.head.rotation.x = headX;
+    DP.ears.forEach((e, i) => { e.rotation.z += ear * (i ? 1 : -1); });
+    if (TAIL) TAIL.rotation.x = tail;
+  }
+
   const deer = createDeer(); deerHold.add(deer.root);
+  const DP = deer.root.userData.parts;
+  const TAIL = DP.torso.children.find(c => c.position.x < -.3);
   const deerSt = { hop: 0, startle: 0, look: 0 };
 
   const winMeshes = new Map();
@@ -224,13 +283,14 @@ export function startCross(opts = {}) {
   const stackShot = out => { const top = Math.max(.35, stackTop()); return orbitShot(out, new THREE.Vector3(0, top * .5, 0), .12, .22, fit(.7, top * .5 + .2)); };
   let camMode = 'default', camB = null, camT = 0;
   // 开场：先在房间里看窗台上的罩子（窗、窗台、鹿都在画面里），鹿跳进去以后，镜头穿过透明的那半边推进去
-  const INTRO_T = 6.2;
+  const INTRO_T = 7.6;
   const wideShot = out => orbitShot(out, new THREE.Vector3(.35, .55, 0), .32, .2, fit(2.4, 1.9));
   // 跟鹿：站在罩子右前方侧面，鹿、玻璃和里面的冰面在同一个画面里，看得清它跳过玻璃
-  const deerShot = (out, t) => orbitShot(out, new THREE.Vector3(1.0 - .25 * ease((t - 2.2) / 1.2), .2, .42), .95, .16, fit(.62, .5));
+  // 侧面看：镜头站在鹿行进方向的左侧（罩子透明的那一边），走、蹲、跳、落都是侧面剪影
+  const deerShot = (out, t) => orbitShot(out, new THREE.Vector3(1.3 - .45 * ease((t - 1.2) / 2.8), -.02 + .08 * ease((t - J_UP) / .8), .55 - .18 * ease((t - 1.2) / 2.8)), -.62, .2, fit(.95, .62));
   function introShot(out, t) {
     const a = wideShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), d = deerShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }, t), b = defaultShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() });
-    const u1 = ease(t / 2.0), u2 = ease((t - 3.5) / 2.7);
+    const u1 = ease(t / 2.0), u2 = ease((t - 5.4) / 2.2);
     out.pos.lerpVectors(a.pos, d.pos, u1).lerp(b.pos, u2); out.look.lerpVectors(a.look, d.look, u1).lerp(b.look, u2);
     return out;
   }
@@ -255,7 +315,7 @@ export function startCross(opts = {}) {
     if (cur && cur.w.spots.length > 1) {
       const [x, y] = toScreen(cur.w.c), r = Math.hypot(x - e.clientX, y - e.clientY);
       // 三档：贴着窗 → 近，往外拉一段 → 中，再拉远 → 远
-      if (r < SNAP_PX * 3) return { w: cur.w, k: r < SNAP_PX ? 0 : r < SNAP_PX * 1.9 ? 1 : 2 };
+      if (r < BAND[2]) return { w: cur.w, k: r < BAND[0] ? 0 : r < BAND[1] ? 1 : 2 };
     }
     if (cur && best && best.w === cur.w) return cur;
     return best;
@@ -306,6 +366,7 @@ export function startCross(opts = {}) {
   const ui = document.createElement('div');
   ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:15px/1.5 system-ui,sans-serif;color:#dfe6f2';
   ui.innerHTML = `<div id="cx-start" style="position:absolute;bottom:16%;left:0;right:0;text-align:center;opacity:${opts.arrive ? 0 : .85};transition:opacity .8s">轻触</div>
+    <div id="cx-rings" style="position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .25s">${BAND.map((r, i) => `<i style="position:absolute;left:${-r}px;top:${-r}px;width:${2 * r}px;height:${2 * r}px;border-radius:50%;border:1px solid rgba(255,220,170,.35);box-sizing:border-box;transition:background .2s,border-color .2s"></i>`).join('')}</div>
     <div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1s">拖动玻璃外的灯</div>
     <div id="cx-end" style="position:absolute;bottom:12%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1.5s">验证版到这里结束</div>
     ${PLAYTEST ? '<button id="cx-pt" style="position:absolute;top:12px;right:12px;pointer-events:auto;background:#2a3344;color:#fff;border:0;border-radius:4px;padding:6px 10px">≡</button>' : ''}`;
@@ -334,11 +395,19 @@ export function startCross(opts = {}) {
     if (finT >= 0) finT += dt;
     modeT += dt;
     if (mode === 'intro') {
-      if (!introFx.jump && modeT > 2.2) { introFx.jump = 1; sfx.silk(); }
-      if (!introFx.land && modeT > 3.1) { introFx.land = 1; sfx.bump(); deerSt.hop = .6; }
+      if (!introFx.land && modeT > J_LAND) { introFx.land = 1; sfx.bump(); sfx.step(.35); }
       if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; }
     }
-    if (flash) { flash.style.opacity = String(1 - ease(modeT / 1.2)); if (mode !== 'intro' || modeT > 1.3) flash.style.display = 'none'; }
+    if (flash && flash.isConnected) {
+      if (flash.dataset.kind === 'light') {
+        // 第 4 关结尾灯笼的光铺满了画面：这里这团光收回到第 5 关的灯里
+        const v = lampPos.clone().project(camera), x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+        const k = ease(modeT / 1.8), R = Math.max(innerWidth, innerHeight) * 2.2 * (1 - k) + 40;
+        flash.style.background = `radial-gradient(circle at ${x}px ${y}px, rgba(255,244,226,${1 - k * .6}) 0, rgba(255,214,160,${1 - k}) ${R * .4}px, rgba(255,180,110,0) ${R}px)`;
+        flash.style.backgroundColor = `rgba(255,236,206,${1 - ease(modeT / .5)})`;
+        if (modeT > 1.9) flash.remove();
+      } else { flash.style.opacity = String(1 - ease(modeT / 1.2)); if (mode !== 'intro' || modeT > 1.3) flash.remove(); }
+    }
 
     // 灯笼：吸附时跳到窗后的灯位
     const S = lg.S, sn = S.snap;
@@ -352,6 +421,12 @@ export function startCross(opts = {}) {
       const near = Math.pow(Math.max(0, V(w.c).normalize().dot(lampPos.clone().normalize())), 12) * .35;
       wm.u.uI.value = approach(wm.u.uI.value, Math.max(on, near) + (finT >= 0 ? .6 * ease(finT / 2) : 0), 8, dt); wm.u.uTime.value = T;
       wm.rail.visible = !!(gesture && sn && sn.w === w && w.spots.length > 1);
+      // 屏幕上的三圈：吸住一扇尖顶窗时出现，告诉手指"往哪边拉都行，拉到第几圈就是哪一档"
+      if (wm.rail.visible) {
+        const [x, y] = toScreen(w.c), rg = ui.querySelector('#cx-rings');
+        rg.style.left = x + 'px'; rg.style.top = y + 'px';
+        [...rg.children].forEach((c, k) => { c.style.borderColor = k === sn.k ? 'rgba(255,224,170,.8)' : 'rgba(255,220,170,.3)'; c.style.background = k === sn.k ? 'rgba(255,214,150,.07)' : 'transparent'; });
+      }
       if (wm.rail.visible) wm.dots.forEach((d, k) => d.scale.setScalar(k === sn.k ? 1.6 : .8));
     });
     if (finT >= 0) {
@@ -359,6 +434,7 @@ export function startCross(opts = {}) {
       topBeam.scale.set(1, y0 - top, 1); topBeam.position.set(0, (y0 + top) / 2, 0);
       beamU.uA.value = ease((finT - 1.4) / 1.4); beamU.uTime.value = T;
     }
+    ui.querySelector('#cx-rings').style.opacity = gesture && sn && sn.w.spots.length > 1 ? '1' : '0';
     dome.u.uLamp.value.copy(lampPos); dome.u.uTime.value = T; dome.u.uAll.value = finT >= 0 ? ease((finT - 2.2) / 2.5) : 0;
     shaftLive.u.uA.value = approach(shaftLive.u.uA.value, liveB ? (gesture ? 1 : .6) : 0, 6, dt); shaftLive.u.uTime.value = T;
     shaftMem.u.uA.value = memB ? .35 : 0; shaftMem.u.uTime.value = T;
@@ -385,14 +461,25 @@ export function startCross(opts = {}) {
     spotDisk.material.opacity = approach(spotDisk.material.opacity, lg.S.stack.length ? 0 : .8, 3, dt);
     // 鹿
     deerSt.hop = Math.max(0, deerSt.hop - dt * 1.6); deerSt.startle = Math.max(0, deerSt.startle - dt * 1.2);
-    let walking = deerSt.startle > .3, jumpH = 0;
+    let walking = deerSt.startle > .3;
+    const t = mode === 'start' ? 0 : mode === 'intro' ? modeT : 99;
     if (mode !== 'play') {
-      // 走（0.6–2.2 s）→ 起跳（2.2–3.1 s，穿过玻璃）→ 落地站好
-      const t = mode === 'start' ? 0 : modeT, w = ease((t - .6) / 1.6), j = Math.min(1, Math.max(0, (t - 2.2) / .9));
-      if (j <= 0) { deerHold.position.lerpVectors(D_START, D_EDGE, w); deerHold.rotation.y = faceTo(D_START, D_EDGE); walking = t > .6 && t < 2.2; }
-      else { deerHold.position.lerpVectors(D_EDGE, DEER_HOME, j); deerHold.position.y = SILL_Y * (1 - j) + Math.sin(j * Math.PI) * .42; deerHold.rotation.y = faceTo(D_EDGE, DEER_HOME) * (1 - ease(j)) + faceTo(DEER_HOME, new THREE.Vector3()) * ease(j); }
+      // 走过来、越走越慢（0.4–2.1 s）→ 停住、看罩子、蹲（2.1–2.55）→ 跳（2.55–3.35，弧线，半路穿过玻璃）→ 落地
+      const wk = Math.min(1, Math.max(0, (t - .4) / 1.7)), w = 1 - (1 - wk) * (1 - wk);
+      const j = Math.min(1, Math.max(0, (t - J_UP) / (J_LAND - J_UP)));
+      if (j <= 0) { deerHold.position.lerpVectors(D_START, D_EDGE, w); deerHold.rotation.y = faceTo(D_START, D_EDGE); walking = t > .4 && t < 1.85; }
+      else {
+        deerHold.position.lerpVectors(D_EDGE, DEER_HOME, j);
+        deerHold.position.y = SILL_Y * (1 - j) + 4 * .36 * j * (1 - j);
+        deerHold.rotation.y = faceTo(D_EDGE, DEER_HOME) * (1 - ease(j)) + faceTo(DEER_HOME, new THREE.Vector3()) * ease(j);
+        // 穿过玻璃的那一下：玻璃上荡开一圈
+        const r = deerHold.position.length();
+        if (!introFx.glass && r < 1.0) { introFx.glass = 1; dome.u.uRipP.value.copy(deerHold.position).setY(Math.max(.15, deerHold.position.y)).normalize(); dome.u.uRipT.value = 0; sfx.silk(); }
+      }
     } else deerHold.position.set(DEER_HOME.x + deerSt.startle * .06, 0, DEER_HOME.z + deerSt.startle * .02);
-    deer.update(dt, { moving: walking, walk: T * 6, face: 1, why: lg.S.stack.length ? null : 'dark', hop: Math.sin(deerSt.hop * Math.PI) * .25, lookAtCam: finT >= 0 ? .8 : 0 }, T);
+    if (dome.u.uRipT.value >= 0) dome.u.uRipT.value += dt;
+    deer.update(dt, { moving: walking, walk: (mode === 'play' ? T : t) * 6, face: 1, why: lg.S.stack.length || mode !== 'play' ? null : 'dark', hop: Math.sin(deerSt.hop * Math.PI) * .25, lookAtCam: finT >= 0 ? .8 : 0 }, T);
+    poseJump(t);
 
     // ---- 镜头 ----
     if (busy) {
