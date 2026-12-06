@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { approach } from './geom.js';
 import { createLogicX, WINDOWS, SHAPES, VOX, LAMP_R, inBeam } from './logicX.js';
 import { createSfx } from './sfx.js';
+import { createDeer } from './deer.js';
 import { createLog, showSummary } from '../greybox/log.js';
 
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
@@ -40,6 +41,17 @@ export function startCross() {
   [.12, .45, .8, 1.15].forEach(el => { const pts = []; for (let i = 0; i <= 64; i++) { const a = i / 64 * 6.2832; pts.push(new THREE.Vector3(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el))); } scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat)); });
   for (let k = 0; k < 12; k++) { const a = k / 12 * 6.2832, pts = []; for (let i = 0; i <= 24; i++) { const el = i / 24 * Math.PI / 2; pts.push(new THREE.Vector3(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el))); } scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat)); }
 
+  // 冰面正中空着一圈：那里本该有棵树。圈的大小正好是最大的一层，暗示"从最大的开始"
+  const spot = new THREE.Group(); scene.add(spot);
+  const spotDisk = new THREE.Mesh(new THREE.CircleGeometry(.5, 48), new THREE.MeshBasicMaterial({ color: 0x0e1622, transparent: true, opacity: .8 }));
+  spotDisk.rotation.x = -Math.PI / 2; spotDisk.position.y = .002; spot.add(spotDisk);
+  const spotRing = new THREE.Mesh(new THREE.TorusGeometry(.5, .012, 6, 64), new THREE.MeshLambertMaterial({ color: 0xcfe0ff, emissive: 0x334466, transparent: true, opacity: .7 }));
+  spotRing.rotation.x = Math.PI / 2; spotRing.position.y = .01; spot.add(spotRing);
+  // 鹿站在圈边上，看着空着的地方；结出东西时跳一下，倒了吓一跳
+  const deerHold = new THREE.Group(); deerHold.position.set(.5, 0, .5); deerHold.rotation.y = Math.PI * .75; deerHold.scale.setScalar(.24); scene.add(deerHold);
+  const deer = createDeer(); deerHold.add(deer.root);
+  const deerSt = { hop: 0, startle: 0, look: 0 };
+
   const winMeshes = new Map();
   WINDOWS.forEach(w => {
     const g = new THREE.Group();
@@ -57,9 +69,9 @@ export function startCross() {
     const rail = new THREE.Group(); rail.visible = false;
     const far = w.spots[w.spots.length - 1];
     rail.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(w.c), V(far).addScaledVector(V(w.a), -.06)]), new THREE.LineBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .35 })));
-    w.spots.forEach(s => { const d = new THREE.Mesh(new THREE.SphereGeometry(.018, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .7 })); d.position.copy(V(s)); rail.add(d); });
+    const dots = w.spots.map(s => { const d = new THREE.Mesh(new THREE.SphereGeometry(.018, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: .7 })); d.position.copy(V(s)); rail.add(d); return d; });
     scene.add(rail);
-    winMeshes.set(w.id, { g, mat, back: back.material, rail });
+    winMeshes.set(w.id, { g, mat, back: back.material, rail, dots });
   });
 
   // ---------- 灯笼 ----------
@@ -157,7 +169,7 @@ export function startCross() {
         const reveal = firstReveal && pc.kind === 'tier'; if (reveal) firstReveal = false;
         cr.landAt = reveal ? 2.9 : 1.0;
         busy = { cr, t: 0, reveal, end: cr.landAt + .7 };
-        setTimeout(() => sfx.bump(), (cr.landAt + .5) * 1000);
+        setTimeout(() => { sfx.bump(); if (!fall) deerSt.hop = 1; }, (cr.landAt + .5) * 1000);
       },
       topple: (gone, why) => { pendingTopple = { gone, why }; },
       done: () => { log.finish(); log.save(); setTimeout(() => { finT = 0; sfx.swell(); sfx.wick(1.3); }, 1800); },
@@ -166,7 +178,7 @@ export function startCross() {
   function startTopple(gone) {
     const dir = Math.random() < .5 ? -1 : 1;
     gone.forEach((pc, i) => { const cr = crystals.get(pc.id); if (cr) { cr.tip = { t: -i * .08, dir }; cr.wob = 0; } });
-    sfx.crackle(14); setTimeout(() => sfx.crackle(10), 300); sfx.splash();
+    sfx.crackle(14); setTimeout(() => sfx.crackle(10), 300); sfx.splash(); deerSt.startle = 1;
     busy = { t: 0, topple: true, end: 1.6 };
   }
 
@@ -195,7 +207,8 @@ export function startCross() {
     if (best && cur && best.w !== cur.w && bd < SNAP_PX * .7) return best;     // 手指压到了另一扇窗上
     if (cur && cur.w.spots.length > 1) {
       const [x, y] = toScreen(cur.w.c), r = Math.hypot(x - e.clientX, y - e.clientY);
-      if (r < SNAP_PX * 2.6) return { w: cur.w, k: r < SNAP_PX * 1.1 ? 0 : 1 };
+      // 三档：贴着窗 → 近，往外拉一段 → 中，再拉远 → 远
+      if (r < SNAP_PX * 3) return { w: cur.w, k: r < SNAP_PX ? 0 : r < SNAP_PX * 1.9 ? 1 : 2 };
     }
     if (cur && best && best.w === cur.w) return cur;
     return best;
@@ -280,6 +293,7 @@ export function startCross() {
       const wm = winMeshes.get(w.id), thin = busy || (camMode === 'beam' && camB && camB.w === w && !gesture);
       wm.mat.opacity = thin ? .1 : sn && sn.w === w ? 1 : .62; wm.back.opacity = thin ? .12 : .75;
       wm.rail.visible = !!(gesture && sn && sn.w === w && w.spots.length > 1);
+      if (wm.rail.visible) wm.dots.forEach((d, k) => d.scale.setScalar(k === sn.k ? 1.6 : .8));
     });
     lamp.visible = !(busy || (camMode === 'beam' && !gesture)) || finT >= 0;
 
@@ -300,6 +314,13 @@ export function startCross() {
     sg.attributes.color.needsUpdate = true;
 
     [...crystals.values()].forEach(cr => updCrystal(cr, dt));
+    // 空位的圈：有东西压上去就淡掉
+    spotRing.material.opacity = approach(spotRing.material.opacity, lg.S.stack.length ? .08 : .45 + .25 * Math.sin(T * 1.6), 3, dt);
+    spotDisk.material.opacity = approach(spotDisk.material.opacity, lg.S.stack.length ? 0 : .8, 3, dt);
+    // 鹿
+    deerSt.hop = Math.max(0, deerSt.hop - dt * 1.6); deerSt.startle = Math.max(0, deerSt.startle - dt * 1.2);
+    deerHold.position.set(.5 + deerSt.startle * .12, 0, .5 + deerSt.startle * .12);
+    deer.update(dt, { moving: deerSt.startle > .3, walk: T * 6, face: 1, why: lg.S.stack.length ? null : 'dark', hop: Math.sin(deerSt.hop * Math.PI) * .25, lookAtCam: finT >= 0 ? .8 : 0 }, T);
 
     // ---- 镜头 ----
     if (busy) {

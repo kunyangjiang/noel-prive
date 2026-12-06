@@ -1,11 +1,11 @@
 // 第 5 关新玩法验证（交叉成形 · 叠树）的规则，不含画面。入口：?cross
 // 钟罩里的雪悬在半空。灯笼在玻璃外移动；靠近一扇画着图形的窗会吸过去。
-// 灯离窗越近，光道越粗（离光越近影子越大）；尖顶窗后面有近、远两个位置。
+// 灯离窗越近，光道越粗（离光越近影子越大）；尖顶窗后面有近、中、远三个位置。
 // 松手：光穿过窗，在雪里照出一条这个形状的光道，雪记住它。
 // 再在另一扇窗松手：两条光道都照到的雪结成玻璃（形状是两个剪影的交集），落下来，叠在下面的东西上。
 //   两扇尖顶窗 → 一层树冠（大小取决于两次灯的远近）；两扇星窗 → 顶星。
 //   比下面宽的东西压上去站不住，整摞倒下摔回雪里；点一下那一摞也能把它推倒重来。
-// 目标：大的一层在下、小的一层在上、顶上一颗星。
+// 目标：三层，从下到上一层比一层小，顶上一颗星。
 // 三维坐标：钟罩球心在冰面正中，半径 1，y 向上；az 从正面 (+z) 往 +x 转。
 import { inPoly } from './geom.js';
 
@@ -20,10 +20,12 @@ export const SHAPES = {
   star: [Array.from({ length: 10 }, (_, i) => { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .42 : 1; return [r * Math.cos(a), r * Math.sin(a)]; })],
 };
 const D2R = Math.PI / 180;
+export const TIER_D = [.3, .46, .7];     // 近、中、远
+export const TIERS_NEEDED = 3;
 // dists：灯在窗后的几个吸附位置（离窗的距离），近的光道粗
 export const WINDOWS = [
-  { id: 'triA', shape: 'tier', az: 135 * D2R, h: P_LOW, s: .08, dists: [.3, .62], col: [.25, .85, .42], name: '尖顶' },
-  { id: 'triB', shape: 'tier', az: 225 * D2R, h: P_LOW, s: .08, dists: [.3, .62], col: [.3, .8, .62], name: '尖顶' },
+  { id: 'triA', shape: 'tier', az: 135 * D2R, h: P_LOW, s: .08, dists: TIER_D, col: [.25, .85, .42], name: '尖顶' },
+  { id: 'triB', shape: 'tier', az: 225 * D2R, h: P_LOW, s: .08, dists: TIER_D, col: [.3, .8, .62], name: '尖顶' },
   { id: 'starA', shape: 'star', az: 135 * D2R, h: P_HIGH, s: .06, dists: [.5], col: [1, .9, .5], name: '星' },
   { id: 'starB', shape: 'star', az: 225 * D2R, h: P_HIGH, s: .06, dists: [.5], col: [1, .8, .38], name: '星' },
 ];
@@ -91,7 +93,7 @@ export function createLogicX({ log, fx = {} }) {
     const cur = { w: sn.w, d: sn.w.dists[sn.k], k: sn.k };
     const prev = S.mem;
     if (!prev || prev.w === cur.w || kindOf(prev.w, cur.w) === 'none') {
-      S.mem = cur; log.state('光道：' + cur.w.name + (cur.w.dists.length > 1 ? (cur.k ? '（远）' : '（近）') : ''));
+      S.mem = cur; log.state('光道：' + cur.w.name + (cur.w.dists.length > 1 ? ['（近）', '（中）', '（远）'][cur.k] : ''));
       if (prev && prev.w !== cur.w) log.attempt('两道光没有交叉：' + prev.w.name + '+' + cur.w.name);
       F('beam')(cur); return;
     }
@@ -111,7 +113,7 @@ export function createLogicX({ log, fx = {} }) {
     }
     S.stack.push(piece);
     once('first-' + kind, kind === 'star' ? '结出了星' : '第一次结出一层');
-    log.state('结出：' + (kind === 'star' ? '星' : ['大', '中', '小'][piece.size] + '层') + '，落在第 ' + S.stack.length + ' 层');
+    log.state('结出：' + (kind === 'star' ? '星' : ['大', '中大', '中', '中小', '小'][piece.size] + '层') + '，落在第 ' + S.stack.length + ' 层');
     F('crystal')(piece, fall);
     if (fall) { log.attempt('上面比下面宽，整摞倒了'); topple('wide'); return; }
     checkDone();
@@ -123,14 +125,13 @@ export function createLogicX({ log, fx = {} }) {
     if (why === 'poke') log.attempt('把那一摞推倒了');
     F('topple')(gone, why);
   }
+  // 成了：至少三层、每一层都比下面那层明显小、最上面是星
   function checkDone() {
     const st = S.stack, n = st.length;
-    if (S.done || n < 3 || st[n - 1].kind !== 'star') return;
+    if (S.done || n < TIERS_NEEDED + 1 || st[n - 1].kind !== 'star') return;
     const tiers = st.slice(0, -1);
     if (!tiers.every(p => p.kind === 'tier')) return;
-    let grew = false;
-    for (let i = 1; i < tiers.length; i++) { if (tiers[i].w > tiers[i - 1].w * 1.12) return; if (tiers[i].w < tiers[i - 1].w * .85) grew = true; }
-    if (!grew) return;
+    for (let i = 1; i < tiers.length; i++) if (tiers[i].w > tiers[i - 1].w * .92) { once('flat', '叠上了星，但下面不是一层比一层小'); return; }
     S.done = true; log.state('树叠成了'); F('done')();
   }
   return { S, drag, release, topple };
