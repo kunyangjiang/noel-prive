@@ -1,6 +1,7 @@
 // 第 5 关新玩法验证白盒（交叉成形 · 叠树）。入口：?cross（&playtest 显示试玩记录）
 // 验证：灯的远近决定光道粗细、交叉结出的层会叠起来、宽的压在窄的上面会倒——这条推理链玩家能不能自己走通。不做美术。
 import * as THREE from 'three';
+import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
 import { approach } from './geom.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -383,12 +384,12 @@ export function startCross(opts = {}) {
     '结出来的会一层层叠起来，上面比下面宽就会倒。先结最大的一层，再结小的，最后用两扇星窗结一颗星。',
   ];
   const tipState = { n: 0, hold: 0 };
-  ui.querySelector('.sl-reset').onclick = () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); } };
-  ui.querySelector('.sl-bulb').onclick = () => {
+  onTap(ui.querySelector('.sl-reset'), () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); } });
+  onTap(ui.querySelector('.sl-bulb'), () => {
     if (tipState.hold > 0 && tipState.n >= TIPS.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(TIPS.length, tipState.n + 1); tipState.hold = 11; hintOff();
     ui.querySelector('.sl-tip').textContent = TIPS[tipState.n - 1]; log.bulb(tipState.n, TIPS[tipState.n - 1]);
-  };
+  });
   if (PLAYTEST) ui.querySelector('#cx-pt').onclick = () => showSummary(log);
 
   function resize() {

@@ -2,6 +2,7 @@
 // 镜头：从暗处的戏台远景推近 → 幕布占满画面；换段时灯暗下来，道具沉到台下、新的道具升上来（皮影戏的换景）；
 // 最后一段完成，影子鹿跳进雪景球，镜头跟着推进球里。
 import * as THREE from 'three';
+import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic2, SHELF } from './logic2.js';
@@ -117,13 +118,13 @@ export function startPuppet(opts = {}) {
   document.body.appendChild(ui);
   const $ = s => ui.querySelector(s);
   const tipState = { key: '', n: 0, hold: 0 };
-  $('.sl-reset').onclick = () => { if (mode === 'play') { log.retry(); lg.setStage(lg.S.si, true); } };
-  $('.sl-bulb').onclick = () => {
+  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.setStage(lg.S.si, true); } });
+  onTap($('.sl-bulb'), () => {
     const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
     if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
     $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
-  };
+  });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); mode = 'play'; modeT = 0; dim = 1; enterStage(0, false); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);

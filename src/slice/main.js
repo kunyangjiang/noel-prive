@@ -2,7 +2,7 @@
 // 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头退出球外，灯笼沿窗台走向彩色玻璃钟罩（第 5 关）。
 import * as THREE from 'three';
 import { save as saveProgress } from '../progress.js';
-import { ICONS, ICON_BTN, ICON_INK, ICON_GOLD } from '../icons.js';
+import { ICONS, ICON_BTN, ICON_INK, ICON_GOLD, onTap } from '../icons.js';
 import { X, Y, dx, dy, clamp, approach, C } from './geom.js';
 import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, FLOOR_Y, SILL_Y } from './world.js';
 import { createLogic3 } from './logic3.js';
@@ -258,15 +258,15 @@ export function startSlice(opts = {}) {
     <div class="sl-end"><div>垂直切片到这里结束</div><small>下一段：穹顶之下（还未制作）</small><button class="sl-again">从头再玩</button>${PLAYTEST ? '<button class="sl-sum">查看试玩记录</button>' : ''}</div>`;
   document.body.appendChild(ui);
   const $ = s => ui.querySelector(s);
-  $('.sl-reset').onclick = () => { if (mode === 'play') { log.retry(); const keep = lampPos; startSeg(segI); } };
+  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); const keep = lampPos; startSeg(segI); } });
   const tipState = { key: '', n: 0, hold: 0 };
-  $('.sl-bulb').onclick = () => {
+  onTap($('.sl-bulb'), () => {
     if (!lg) return;
     const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
     if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
     $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
-  };
+  });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); interior.inner.remove(finale.group); mode = 'play'; lampPos = { x: 195, y: 212 }; startSeg(0); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);
@@ -538,7 +538,7 @@ export function injectCss() {
   s.textContent = `
   .sl-cv{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
   .sl-ui{position:fixed;inset:0;pointer-events:none;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#ece6da}
-  .sl-ui button{pointer-events:auto;background:none;border:0;padding:0;cursor:pointer}
+  .sl-ui button{pointer-events:auto;background:none;border:0;padding:0;cursor:pointer;touch-action:none}
   .sl-reset,.sl-bulb,.sl-pt{position:absolute;top:calc(14px + env(safe-area-inset-top));width:40px;height:40px;opacity:0;transition:opacity .6s}
   .sl-ui.playing .sl-reset,.sl-ui.playing .sl-bulb,.sl-ui.playing .sl-pt{opacity:.92}
   .sl-ui .sl-reset,.sl-ui .sl-bulb{${ICON_BTN}}

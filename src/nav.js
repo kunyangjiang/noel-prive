@@ -1,14 +1,14 @@
 // 左上角一个很淡的小记号（和关卡里「重来这一段」「提示」同一套细线）：点开是「回到上一关」和「从头开始」。
 // 窗前开场时没有进度，不显示；进了第 1 关才出现。「从头开始」要点两次，免得误触把进度清掉。
 import { load, previous, goTo } from './progress.js';
-import { ICONS, ICON_BTN } from './icons.js';
+import { ICONS, ICON_BTN, onTap } from './icons.js';
 
 export function mountNav() {
   const css = document.createElement('style');
   css.textContent = `
   .nv-btn{position:fixed;z-index:60;top:calc(14px + env(safe-area-inset-top));left:12px;border:0;padding:0;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .8s;${ICON_BTN};background-image:${ICONS.menu('#f4ecdc')}}
   .nv-btn.on{opacity:.92;pointer-events:auto}
-  .nv-veil{position:fixed;inset:0;z-index:61;display:none}
+  .nv-veil{position:fixed;inset:0;z-index:61;display:none;touch-action:none}
   .nv-veil.on{display:block}
   .nv-card{position:absolute;left:14px;top:calc(60px + env(safe-area-inset-top));min-width:180px;padding:6px 0;background:rgba(14,18,26,.92);border:1px solid rgba(227,199,124,.4);border-radius:10px;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;opacity:0;transform:translateY(-6px);transition:all .25s}
   .nv-veil.on .nv-card{opacity:1;transform:none}
@@ -30,16 +30,15 @@ export function mountNav() {
   show(); addEventListener('noel-progress', show);
 
   const close = () => { veil.classList.remove('on'); armed = false; restart.textContent = '从头开始'; restart.classList.remove('warn'); };
-  btn.addEventListener('pointerdown', e => e.stopPropagation());
-  btn.onclick = () => {
+  onTap(btn, () => {
     const p = load(); if (!p) return;
     back.textContent = '回到上一关'; back.style.display = p.at === 'L1' ? 'none' : '';   // 第 1 关的上一步就是窗前，和「从头开始」一样，只留一个
     veil.classList.add('on');
-  };
+  });
   veil.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.target === veil) close(); });
-  back.onclick = () => { const p = load(); if (p) goTo(previous(p)); };
-  restart.onclick = () => {
+  onTap(back, () => { const p = load(); if (p) goTo(previous(p)); });
+  onTap(restart, () => {
     if (!armed) { armed = true; restart.textContent = '再点一次，从头开始'; restart.classList.add('warn'); return; }
     goTo(null);
-  };
+  });
 }

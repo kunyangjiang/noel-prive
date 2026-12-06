@@ -3,6 +3,7 @@
 // 窗帘拉开时镜头往窗口靠；雪景球那段框得更近；
 // 结尾灯笼从窗口飞出去，到了墙后面，印着墙纸的纸被从背后照亮，镜头推进这片暖光，交给第 2 关的皮影幕。
 import * as THREE from 'three';
+import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic1 } from './logic1.js';
@@ -117,13 +118,13 @@ export function startTheatre(opts = {}) {
   function $(s) { return ui.querySelector(s); }
   $('.sl-start').style.background = 'radial-gradient(ellipse at 50% 55%, rgba(6,8,12,.15), rgba(6,8,12,.8))';   // 开场看得见合着的大幕
   const tipState = { key: '', n: 0, hold: 0 };
-  $('.sl-reset').onclick = () => { if (mode === 'play') { log.retry(); lg.reset(); } };
-  $('.sl-bulb').onclick = () => {
+  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.reset(); } });
+  onTap($('.sl-bulb'), () => {
     const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
     if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
     $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
-  };
+  });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   // 从开场的窗穿过来：不再等「轻触，开幕」，那片暖光收进台口，大幕直接拉开
   if (opts.arrive) {
