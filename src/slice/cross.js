@@ -111,7 +111,7 @@ export function startCross() {
   const magOf = b => (b.d + Math.hypot(b.w.h[0] - b.w.c[0], b.w.h[1] - b.w.c[1], b.w.h[2] - b.w.c[2])) / b.d;
   function makeCrystal(pc, fall) {
     const star = pc.kind === 'star';
-    const geo = star ? starGeometry(pc.a.w.s * magOf(pc.a) * 1.1) : tierGeometry(pc);
+    const geo = star ? starGeometry(pc.a.w.s * magOf(pc.a) * 1.3) : tierGeometry(pc);
     const mat = glassMaterial(star ? 1 : 0);
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
     const g = new THREE.Group(); g.position.copy(V(pc.a.w.h)); g.add(mesh); scene.add(g);
@@ -119,6 +119,9 @@ export function startCross() {
     const took = [];
     for (let i = 0; i < N; i++) if (!gone[i] && inBeam(pc.a.w, pc.a.d, P(i)) && inBeam(pc.b.w, pc.b.d, P(i))) { gone[i] = 1; took.push(i); }
     const to = new THREE.Vector3(0, pc.y - geo.boundingBox.min.y, 0);
+    // 星立在下面那一层看得见的尖上（只略微插进去一点），不按规则里的高度埋进树冠
+    const below = lg.S.stack[lg.S.stack.length - 2], bc = below && crystals.get(below.id);
+    if (star && bc) to.y = bc.to.y + bc.mesh.geometry.boundingBox.max.y - geo.boundingBox.min.y * .3;
     const cr = { pc, g, mesh, mat, t: 0, from: g.position.clone(), to, took, fall, tip: null, landAt: 0 };
     crystals.set(pc.id, cr);
     return cr;
@@ -274,7 +277,7 @@ export function startCross() {
     if (finT >= 0) tgt.set(0, LAMP_R, 0);
     ['x', 'y', 'z'].forEach(k => { lampPos[k] = approach(lampPos[k], tgt[k], sn ? 16 : 30, dt); });
     lamp.position.copy(lampPos);
-    halo.scale.setScalar(.36 + (sn ? .08 + .03 * Math.sin(T * 5) : 0) + (finT >= 0 ? .4 * ease(finT / 2) : 0));
+    halo.scale.setScalar(.36 + (sn ? .08 + .03 * Math.sin(T * 5) : 0) + (finT >= 0 ? .12 * ease(finT / 2) : 0));
     WINDOWS.forEach(w => {
       const wm = winMeshes.get(w.id), on = sn && sn.w === w ? 1 : liveB && liveB.w === w ? .7 : 0;
       const near = Math.pow(Math.max(0, V(w.c).normalize().dot(lampPos.clone().normalize())), 12) * .35;
