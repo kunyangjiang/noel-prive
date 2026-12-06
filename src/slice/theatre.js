@@ -180,7 +180,7 @@ export function startTheatre(opts = {}) {
   function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null) frame(ms); }
   function frame(ms) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
-    modeT += dt;
+    if (!(mode === 'intro' && opts.held && !opts.held.go)) modeT += dt;   // 从窗穿过来：门开完之前停在入场第一帧
     log.tick(dt, { down: !!gesture, operable: mode === 'play' });
     // 开场：大幕拉开，灯笼亮起
     if (mode === 'intro') {

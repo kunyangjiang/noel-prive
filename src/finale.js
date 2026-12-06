@@ -102,9 +102,9 @@ export function createFinale(stage, audio) {
   }
 
   /** snapshot：一张和画面同尺寸的画布（门上的画） */
-  let figure = true, reverse = false, onDone = null;
+  let figure = true, reverse = false, onDone = null, onOpen = null;
   function open(snapshot, opts = {}) {
-    figure = opts.figure !== false; reverse = !!opts.reverse; onDone = opts.onDone || null;
+    figure = opts.figure !== false; reverse = !!opts.reverse; onDone = opts.onDone || null; onOpen = opts.onOpen || null;
     doors.style.transition = ''; doors.style.opacity = '1';
     [L, Rt].forEach(({ c }) => c.getContext('2d').drawImage(snapshot, 0, 0, c.width, c.height));
     build();
@@ -128,6 +128,7 @@ export function createFinale(stage, audio) {
     L.sh.style.opacity = Rt.sh.style.opacity = ((reverse ? 1 - p : p) * .7).toFixed(3);
     if (reverse) { if (p >= 1 && onDone) { const f = onDone; onDone = null; f(); } return; }   // 门合上：交回给窗
     if (p >= 1 && doors.style.opacity !== '0') { doors.style.transition = 'opacity 1.6s'; doors.style.opacity = '0'; }
+    if (p >= 1 && onOpen) { const f = onOpen; onOpen = null; f(); }   // 门完全打开
     if (p >= 1 && onDone && e > 4.4) { const f = onDone; onDone = null; f(); }
     if (!figure) return;
 

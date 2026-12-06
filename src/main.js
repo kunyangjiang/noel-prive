@@ -307,6 +307,7 @@ async function snapshot() {
   return snap;
 }
 let theatreP = null, doorReq = null;
+const theatreHeld = { go: false };
 function beginAway() {
   away = { t: 0, started: false, req: false }; phase = 'away'; drag = null; idle = 0;
   lantern.tx = FAR.x - 36; lantern.ty = FAR.y + 34;      // 灯笼让到一旁
@@ -315,16 +316,15 @@ function beginAway() {
 }
 function updateAway(dt) {
   const a = away; a.t += dt; const t = a.t;
-  kindle.melt(FAR.x, FAR.y - 4, 30 + 50 * ease(Math.min(1, t / 1.4)), dt * 1.2);
-  // 第 1 关先在门后面开演，再开门
-  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true }); a.ready = true; }); }
+  // 第 1 关在门后停在入场的第一帧，等门完全打开才开演（不和开门同时动）
+  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true, held: theatreHeld }); a.ready = true; }); }
   if (a.ready && t > 1.3 && !a.req) { a.req = true; doorReq = 'open'; }
 }
 async function doDoors(kind) {
   const snap = await snapshot();
   if (kind === 'open') {
     stage.style.zIndex = '2'; stage.style.pointerEvents = 'none';
-    finale.open(snap, { figure: false, onDone: () => {
+    finale.open(snap, { figure: false, onOpen: () => { theatreHeld.go = true; }, onDone: () => {
       finale.reset(); stage.style.display = 'none'; stage.style.zIndex = ''; stage.style.pointerEvents = '';
       canvas.style.display = ''; over.style.display = '';
       away = null; phase = 'gone'; paused = true; audio.setLevel(0);
@@ -348,7 +348,6 @@ window.__noelWindow = {
     lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5;
     lantern.x = lantern.tx = FAR.x - 36; lantern.y = lantern.ty = FAR.y + 34;
     audio.unlock(); audio.setLevel(1);
-    kindle.melt(FAR.x, FAR.y - 4, 60, 1);
     stage.style.display = ''; stage.style.visibility = 'hidden';   // 先在看不见的时候画一帧，截下来做门
     closing = () => { closing = null; onCovered && onCovered(); };
     doorReq = 'close';
@@ -482,7 +481,8 @@ function frame(ms) {
     if (movementII && !star.on && Math.hypot(STAR.x - lantern.x, STAR.y + 4 - lantern.y) < 30) lightStar();
   }
   // 霜：灯笼的热把近处的霜慢慢化开（停得越久化得越大）；蜡烛也会化一小圈
-  if (lantern.lit > .5) kindle.melt(lantern.x, lantern.y - 4, 62, dt * .55);
+  // 整条旅程里，开场、结尾都不在灯笼周围化霜（不开洞）：霜只在星亮以后整片化开
+  if (lantern.lit > .5 && !FLOW) kindle.melt(lantern.x, lantern.y - 4, 62, dt * .55);
   for (const c of candles) if (c.level > .5 && c.melt < 1) { c.melt = (c.melt || 0) + dt / 3; kindle.melt(c.x, c.y - c.h - 6, 34, dt * .5); }
   if (star.on) meltAll = Math.min(1, meltAll + dt / 7);
   if (star.on) star.level = Math.min(1, star.level + dt / 1.4);
@@ -560,7 +560,6 @@ function frame(ms) {
     const want = away ? 1 : lantern.on ? .28 + .5 * Math.max(0, 1 - d / 160) + .08 * Math.sin(t * 1.7) : 0;
     farA += (want - farA) * Math.min(1, dt * 3);
     farView.update(farA);
-    if (lantern.lit > .5) kindle.melt(FAR.x, FAR.y - 4, 30, dt * .25 * farA);
   } else if (farA > 0) { farA = Math.max(0, farA - dt); farView.update(farA); }
   if (away) updateAway(dt);
   kindle.flush();
