@@ -16,7 +16,8 @@ const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 const V = a => new THREE.Vector3(a[0], a[1], a[2]);
 const SNAP_PX = 46;          // 手指离灯位多近（屏幕像素）就吸过去
 
-export function startCross() {
+// opts：从第 4 关接过来时带 { arrive, sfx, log, flash }；单独打开 ?cross 时先停在窗台的远景上，轻触开始
+export function startCross(opts = {}) {
   const q = new URLSearchParams(location.search);
   const PLAYTEST = q.has('playtest');
   document.getElementById('stage') && (document.getElementById('stage').style.display = 'none');
@@ -33,8 +34,11 @@ export function startCross() {
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .32, .35, .9);
   composer.addPass(bloom); composer.addPass(new OutputPass());
-  const sfx = createSfx();
-  const log = createLog(); log.begin(552, '5 叠树（验证）');
+  const sfx = opts.sfx || createSfx();
+  const log = opts.log || createLog(); log.begin(552, '5 叠树（验证）');
+  const flash = opts.flash || null;
+  // mode：start（远景，等轻触）→ intro（鹿跳进罩子、镜头推进去）→ play
+  let mode = opts.arrive ? 'intro' : 'start', modeT = 0;
 
   scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x1a1410, .9));
   const sun = new THREE.DirectionalLight(0xfff1dc, 1.6); sun.position.set(-1.5, 2.5, 2); scene.add(sun);
@@ -42,8 +46,28 @@ export function startCross() {
   // ---------- 冰面、钟罩、窗 ----------
   const ice = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.MeshLambertMaterial({ color: 0x1d2a3c }));
   ice.rotation.x = -Math.PI / 2; scene.add(ice);
-  const floor = new THREE.Mesh(new THREE.RingGeometry(1, 6, 72), new THREE.MeshBasicMaterial({ color: 0x0c1018 }));
-  floor.rotation.x = -Math.PI / 2; floor.position.y = -.002; scene.add(floor);
+  // 罩子坐在窗台上：一圈深色木底座，窗台，身后是夜里的窗（只是一个框，图形不抢罩子）
+  const wood = new THREE.MeshLambertMaterial({ color: 0x2a1a12 });
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, .1, 72), wood); plinth.position.y = -.05; scene.add(plinth);
+  const SILL_Y = -.1;
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(7, .16, 3), new THREE.MeshLambertMaterial({ color: 0x1c130e })); sill.position.set(0, SILL_Y - .08, .2); scene.add(sill);
+  const win = new THREE.Group(); win.position.set(0, SILL_Y, -1.75); scene.add(win);
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.6), new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `varying vec2 vU; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      void main(){ vec3 c = mix(vec3(.006,.008,.02), vec3(.012,.016,.04), vU.y);
+        vec2 g = vU * vec2(90.0, 74.0), id = floor(g); float s = h(id); vec2 f = fract(g) - .5;
+        c += vec3(.5,.5,.6) * step(.99, s) * (1.0 - smoothstep(.05, .2, length(f))) * (.4 + .6 * h(id + 3.0));
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  pane.position.set(0, 1.8, 0); win.add(pane);
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0x18110c });
+  [[0, 3.65, 4.7, .14], [0, -.02, 4.7, .14], [-2.28, 1.8, .14, 3.8], [2.28, 1.8, .14, 3.8], [0, 1.8, .07, 3.6], [0, 1.95, 4.4, .07]].forEach(([x, y, w, h]) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, .1), frameMat); b.position.set(x, y, .05); win.add(b);
+  });
+  const room = new THREE.PointLight(0xffb070, 1.2, 9, 1.4); room.position.set(1.5, 1.2, 3); scene.add(room);
   const VS = w => w.s * 1.6;   // 窗画得比光学上的大一点，手机上才看得见、点得到
   const dome = buildDome(WINDOWS, w => VS(w) * 1.3);
   scene.add(dome.back, dome.front);
@@ -55,7 +79,11 @@ export function startCross() {
   const spotRing = new THREE.Mesh(new THREE.TorusGeometry(.5, .012, 6, 64), new THREE.MeshLambertMaterial({ color: 0xcfe0ff, emissive: 0x334466, transparent: true, opacity: .7 }));
   spotRing.rotation.x = Math.PI / 2; spotRing.position.y = .01; spot.add(spotRing);
   // 鹿站在圈边上，看着空着的地方；结出东西时跳一下，倒了吓一跳
-  const deerHold = new THREE.Group(); deerHold.position.set(.8, 0, .22); deerHold.rotation.y = Math.atan2(-.8, -.22) - Math.PI / 2; deerHold.scale.setScalar(.24); scene.add(deerHold);
+  const DEER_HOME = new THREE.Vector3(.8, 0, .22);
+  const faceTo = (from, to) => Math.atan2(to.x - from.x, to.z - from.z) - Math.PI / 2;
+  const deerHold = new THREE.Group(); deerHold.position.copy(DEER_HOME); deerHold.rotation.y = faceTo(DEER_HOME, new THREE.Vector3()); deerHold.scale.setScalar(.24); scene.add(deerHold);
+  // 开场：鹿在窗台上，从罩子右前方走过来，跳过玻璃，落在冰面上那个空圈旁边
+  const D_START = new THREE.Vector3(2.3, SILL_Y, 1.3), D_EDGE = new THREE.Vector3(1.32, SILL_Y, .5);
   const deer = createDeer(); deerHold.add(deer.root);
   const deerSt = { hop: 0, startle: 0, look: 0 };
 
@@ -80,6 +108,19 @@ export function startCross() {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true }));
   halo.renderOrder = 8; halo.scale.setScalar(.36); lamp.add(halo); scene.add(lamp);
   const lampPos = new THREE.Vector3();
+  // 结局那一束光：从罩顶的玫瑰窗直直落到星上（上细下宽，越往下越淡）
+  const beamU = { uA: { value: 0 }, uTime: { value: 0 } };
+  const topBeam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .2, 1, 40, 1, true), new THREE.ShaderMaterial({
+    uniforms: beamU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 vU; varying vec3 vN, vV; void main(){ vU = uv; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `uniform float uA, uTime; varying vec2 vU; varying vec3 vN, vV;
+      void main(){ float edge = abs(dot(vN, vV)); float a = uA * pow(edge, 1.5) * (.35 + .65 * vU.y) * (.85 + .15 * sin(vU.y * 40.0 - uTime * 3.0));
+        gl_FragColor = vec4(vec3(1.0, .82, .5) * a * .5, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  topBeam.renderOrder = 4; topBeam.visible = false; scene.add(topBeam);
 
   // ---------- 悬着的雪 ----------
   const N = 16000;
@@ -130,7 +171,7 @@ export function startCross() {
     cr.t += dt;
     cr.mat.uniforms.uForm.value = ease(cr.t / 1.1);
     cr.mat.uniforms.uLamp.value.copy(lampPos);
-    cr.mat.uniforms.uGlow.value = finT >= 0 ? ease(finT / 2) : 0;
+    cr.mat.uniforms.uGlow.value = finT >= 0 ? (cr.pc.kind === 'star' ? ease((finT - 1.8) / 1) : ease((finT - 2.6) / 2.4)) : 0;
     // 先在空中成形（第一次要绕一圈看清它是立体的），再落下去
     const u = cr.t < cr.landAt ? 0 : Math.min(1, (cr.t - cr.landAt) / .55);
     cr.g.position.lerpVectors(cr.from, cr.to, u * u);
@@ -160,7 +201,7 @@ export function startCross() {
         setTimeout(() => { sfx.bump(); if (!fall) deerSt.hop = 1; }, (cr.landAt + .5) * 1000);
       },
       topple: (gone, why) => { pendingTopple = { gone, why }; },
-      done: () => { log.finish(); log.save(); setTimeout(() => { finT = 0; sfx.swell(); sfx.wick(1.3); }, 1800); },
+      done: () => { log.finish(); log.save(); setTimeout(() => { finT = 0; sfx.swell(); setTimeout(() => sfx.wick(1.3), 2400); }, 1600); },
     },
   });
   function startTopple(gone) {
@@ -182,6 +223,23 @@ export function startCross() {
   const stackTop = () => { const st = lg.S.stack, t = st[st.length - 1]; return t ? t.y + t.h : 0; };
   const stackShot = out => { const top = Math.max(.35, stackTop()); return orbitShot(out, new THREE.Vector3(0, top * .5, 0), .12, .22, fit(.7, top * .5 + .2)); };
   let camMode = 'default', camB = null, camT = 0;
+  // 开场：先在房间里看窗台上的罩子（窗、窗台、鹿都在画面里），鹿跳进去以后，镜头穿过透明的那半边推进去
+  const INTRO_T = 6.2;
+  const wideShot = out => orbitShot(out, new THREE.Vector3(.35, .55, 0), .32, .2, fit(2.4, 1.9));
+  // 跟鹿：站在罩子右前方侧面，鹿、玻璃和里面的冰面在同一个画面里，看得清它跳过玻璃
+  const deerShot = (out, t) => orbitShot(out, new THREE.Vector3(1.0 - .25 * ease((t - 2.2) / 1.2), .2, .42), .95, .16, fit(.62, .5));
+  function introShot(out, t) {
+    const a = wideShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), d = deerShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }, t), b = defaultShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() });
+    const u1 = ease(t / 2.0), u2 = ease((t - 3.5) / 2.7);
+    out.pos.lerpVectors(a.pos, d.pos, u1).lerp(b.pos, u2); out.look.lerpVectors(a.look, d.look, u1).lerp(b.look, u2);
+    return out;
+  }
+  // 结局：灯停在罩顶，一束光从玫瑰窗落到星上；镜头放低、慢慢绕，仰着看树、星和亮起来的罩子
+  const starTop = () => { const st = lg.S.stack, t = st[st.length - 1], cr = t && crystals.get(t.id); return cr ? cr.to.y + cr.mesh.geometry.boundingBox.max.y : .7; };
+  function finShot(out) {
+    const u = ease(finT / 4.5), top = starTop();
+    return orbitShot(out, new THREE.Vector3(0, top * .55 + u * .08, 0), -.25 * u + .1 * Math.sin(finT * .2), .24 - .2 * u, fit(.7, .62) - .35 * u);
+  }
   const hold = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
 
   // ---------- 输入：手指直接拖着灯笼；靠近窗后的灯位就吸过去 ----------
@@ -221,6 +279,8 @@ export function startCross() {
   const move = (e, sticky = true) => lg.drag(dirAt(e), snapAt(e, sticky));
   cv.addEventListener('pointerdown', e => {
     sfx.unlock();
+    if (mode === 'start') { mode = 'intro'; modeT = 0; ui.querySelector('#cx-start').style.opacity = '0'; return; }
+    if (mode === 'intro') { if (modeT > 1.5) modeT = Math.max(modeT, INTRO_T - .6); return; }
     if (busy || finT >= 0) return;
     pick.position.copy(camera.position); pick.quaternion.copy(camera.quaternion); pick.updateMatrixWorld();
     // 点到叠起来的那一摞：推倒重来
@@ -245,7 +305,8 @@ export function startCross() {
   // ---------- 界面 ----------
   const ui = document.createElement('div');
   ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:15px/1.5 system-ui,sans-serif;color:#dfe6f2';
-  ui.innerHTML = `<div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:.85;transition:opacity 1s">拖动玻璃外的灯</div>
+  ui.innerHTML = `<div id="cx-start" style="position:absolute;bottom:16%;left:0;right:0;text-align:center;opacity:${opts.arrive ? 0 : .85};transition:opacity .8s">轻触</div>
+    <div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1s">拖动玻璃外的灯</div>
     <div id="cx-end" style="position:absolute;bottom:12%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1.5s">验证版到这里结束</div>
     ${PLAYTEST ? '<button id="cx-pt" style="position:absolute;top:12px;right:12px;pointer-events:auto;background:#2a3344;color:#fff;border:0;border-radius:4px;padding:6px 10px">≡</button>' : ''}`;
   document.body.appendChild(ui);
@@ -264,20 +325,28 @@ export function startCross() {
 
   // ---------- 主循环 ----------
   let last = performance.now(), T = 0;
+  const introFx = {};
   const base = [.07, .075, .095];
   function frame(ms) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; T += dt;
-    log.tick(dt, { down: gesture, operable: !busy });
+    log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
     if (finT >= 0) finT += dt;
+    modeT += dt;
+    if (mode === 'intro') {
+      if (!introFx.jump && modeT > 2.2) { introFx.jump = 1; sfx.silk(); }
+      if (!introFx.land && modeT > 3.1) { introFx.land = 1; sfx.bump(); deerSt.hop = .6; }
+      if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; }
+    }
+    if (flash) { flash.style.opacity = String(1 - ease(modeT / 1.2)); if (mode !== 'intro' || modeT > 1.3) flash.style.display = 'none'; }
 
     // 灯笼：吸附时跳到窗后的灯位
     const S = lg.S, sn = S.snap;
     const tgt = sn ? V(sn.w.spots[sn.k]) : V(S.lampDir).multiplyScalar(LAMP_R);
-    if (finT >= 0) tgt.set(0, LAMP_R, 0);
-    ['x', 'y', 'z'].forEach(k => { lampPos[k] = approach(lampPos[k], tgt[k], sn ? 16 : 30, dt); });
+    if (finT >= 0) tgt.set(0, 1.1, 0);
+    ['x', 'y', 'z'].forEach(k => { lampPos[k] = approach(lampPos[k], tgt[k], finT >= 0 ? 1.4 : sn ? 16 : 30, dt); });
     lamp.position.copy(lampPos);
-    halo.scale.setScalar(.36 + (sn ? .08 + .03 * Math.sin(T * 5) : 0) + (finT >= 0 ? .12 * ease(finT / 2) : 0));
+    halo.scale.setScalar(.36 + (sn ? .08 + .03 * Math.sin(T * 5) : 0) + (finT >= 0 ? -.08 * ease(finT / 2) : 0));
     WINDOWS.forEach(w => {
       const wm = winMeshes.get(w.id), on = sn && sn.w === w ? 1 : liveB && liveB.w === w ? .7 : 0;
       const near = Math.pow(Math.max(0, V(w.c).normalize().dot(lampPos.clone().normalize())), 12) * .35;
@@ -285,7 +354,12 @@ export function startCross() {
       wm.rail.visible = !!(gesture && sn && sn.w === w && w.spots.length > 1);
       if (wm.rail.visible) wm.dots.forEach((d, k) => d.scale.setScalar(k === sn.k ? 1.6 : .8));
     });
-    dome.u.uLamp.value.copy(lampPos); dome.u.uTime.value = T; dome.u.uAll.value = finT >= 0 ? ease(finT / 2.5) : 0;
+    if (finT >= 0) {
+      const top = starTop(), y0 = .98; topBeam.visible = true;
+      topBeam.scale.set(1, y0 - top, 1); topBeam.position.set(0, (y0 + top) / 2, 0);
+      beamU.uA.value = ease((finT - 1.4) / 1.4); beamU.uTime.value = T;
+    }
+    dome.u.uLamp.value.copy(lampPos); dome.u.uTime.value = T; dome.u.uAll.value = finT >= 0 ? ease((finT - 2.2) / 2.5) : 0;
     shaftLive.u.uA.value = approach(shaftLive.u.uA.value, liveB ? (gesture ? 1 : .6) : 0, 6, dt); shaftLive.u.uTime.value = T;
     shaftMem.u.uA.value = memB ? .35 : 0; shaftMem.u.uTime.value = T;
 
@@ -311,8 +385,14 @@ export function startCross() {
     spotDisk.material.opacity = approach(spotDisk.material.opacity, lg.S.stack.length ? 0 : .8, 3, dt);
     // 鹿
     deerSt.hop = Math.max(0, deerSt.hop - dt * 1.6); deerSt.startle = Math.max(0, deerSt.startle - dt * 1.2);
-    deerHold.position.set(.8 + deerSt.startle * .06, 0, .22 + deerSt.startle * .02);
-    deer.update(dt, { moving: deerSt.startle > .3, walk: T * 6, face: 1, why: lg.S.stack.length ? null : 'dark', hop: Math.sin(deerSt.hop * Math.PI) * .25, lookAtCam: finT >= 0 ? .8 : 0 }, T);
+    let walking = deerSt.startle > .3, jumpH = 0;
+    if (mode !== 'play') {
+      // 走（0.6–2.2 s）→ 起跳（2.2–3.1 s，穿过玻璃）→ 落地站好
+      const t = mode === 'start' ? 0 : modeT, w = ease((t - .6) / 1.6), j = Math.min(1, Math.max(0, (t - 2.2) / .9));
+      if (j <= 0) { deerHold.position.lerpVectors(D_START, D_EDGE, w); deerHold.rotation.y = faceTo(D_START, D_EDGE); walking = t > .6 && t < 2.2; }
+      else { deerHold.position.lerpVectors(D_EDGE, DEER_HOME, j); deerHold.position.y = SILL_Y * (1 - j) + Math.sin(j * Math.PI) * .42; deerHold.rotation.y = faceTo(D_EDGE, DEER_HOME) * (1 - ease(j)) + faceTo(DEER_HOME, new THREE.Vector3()) * ease(j); }
+    } else deerHold.position.set(DEER_HOME.x + deerSt.startle * .06, 0, DEER_HOME.z + deerSt.startle * .02);
+    deer.update(dt, { moving: walking, walk: T * 6, face: 1, why: lg.S.stack.length ? null : 'dark', hop: Math.sin(deerSt.hop * Math.PI) * .25, lookAtCam: finT >= 0 ? .8 : 0 }, T);
 
     // ---- 镜头 ----
     if (busy) {
@@ -334,17 +414,19 @@ export function startCross() {
       }
     } else if (pendingTopple) { const pt = pendingTopple; pendingTopple = null; startTopple(pt.gone); }
     if (busy) { /* 镜头已在上面设好 */ }
-    else if (finT >= 0) orbitShot(shot, new THREE.Vector3(0, .38, 0), .35 * Math.sin(finT * .25), .25, fit(.85, .7));
+    else if (finT >= 0) finShot(shot);
+    else if (mode === 'start') wideShot(shot);
+    else if (mode === 'intro') introShot(shot, modeT);
     else if (camMode === 'hold') { shot.pos.copy(hold.pos); shot.look.copy(hold.look); }
     else if (camMode === 'beam' && camB) beamShot(shot, camB);
     else if (camMode === 'show') stackShot(shot);
     else defaultShot(shot);
     camT += dt;
-    if ((camMode === 'beam' && camT > 2.4) || (camMode === 'show' && camT > 2.6)) camMode = 'default';
-    const rate = busy ? 4 : gesture ? 6 : 2.4;
+    if ((camMode === 'beam' && camT > 2.0) || (camMode === 'show' && camT > 2.0)) camMode = 'default';
+    const rate = mode !== 'play' ? 40 : busy ? 4 : gesture ? 6 : finT >= 0 ? 1.6 : 3.4;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], rate, dt); cam.look[k] = approach(cam.look[k], shot.look[k], rate, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
-    ui.querySelector('#cx-end').style.opacity = finT > 2.5 ? '1' : '0';
+    ui.querySelector('#cx-end').style.opacity = finT > 6 ? '1' : '0';
     composer.render(dt);
   }
   requestAnimationFrame(frame);
