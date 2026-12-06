@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { X, Y } from './geom.js';
 import { FLOOR, STOOL, PERCH, RING, GLOBE, SILL, CAT_HOME } from './logic1.js';
 import { buildLantern } from './world.js';
+import { paint } from '../impasto.js';
 
 const U = 1 / 165;
 export const Z = { sky: -.95, wall: -.56, deco: -.53, sill: -.42, globe: -.44, rod: -.24, curtain: -.21, ring: -.19, bird: -.17, stool: -.1, cat: -.04, lamp: .3, show: .42, valance: .5, arch: .56 };
@@ -587,6 +588,16 @@ export function buildDio1() {
   const wall = placeFlat(buildWall(), Z.wall); group.add(wall);
   const sky = placeFlat(buildSky(), Z.sky); sky.material = new THREE.MeshBasicMaterial({ map: sky.material.map, color: 0x9aa4b8, transparent: true }); sky.castShadow = false; sky.receiveShadow = false; group.add(sky);
   const frame = placeFlat(buildFrame(), Z.deco); group.add(frame);
+  // 画框里的画心是真的油画：颜料的起伏给灯笼的光去照（干透的、哑光的）
+  {
+    const PW = 324, PH = 300, oil = new THREE.Mesh(new THREE.PlaneGeometry(54 * U, 50 * U), new THREE.MeshStandardMaterial({ color: 0x000000, roughness: .72, transparent: true, opacity: 0 }));
+    oil.position.set(X(63), Y(497), Z.deco + .003); oil.receiveShadow = true; group.add(oil);
+    paint(PW, PH, { scale: .42 }).then(({ col, hei }) => {
+      const m = oil.material, t = new THREE.CanvasTexture(col); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      const b = new THREE.CanvasTexture(hei); b.colorSpace = THREE.NoColorSpace;
+      m.map = t; m.bumpMap = b; m.bumpScale = 2.2; m.color.set(0xffffff); m.opacity = 1; m.transparent = false; m.needsUpdate = true;
+    });
+  }
   const sconce = placeFlat(buildSconce(), Z.deco); group.add(sconce);
   const stool = placeFlat(buildStool(), Z.stool); group.add(stool);
   const floor = buildFloor(); group.add(floor);

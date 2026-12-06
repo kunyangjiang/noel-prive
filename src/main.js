@@ -266,7 +266,7 @@ async function openDoors() {
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
   try { const img = new Image(); img.src = url; await img.decode(); sctx.drawImage(img, 0, 0); } catch (e) {}
   URL.revokeObjectURL(url);
-  if (FLOW) {                                            // 整条旅程：门后光点聚成八芒星，再写 Merry Christmas
+  if (FLOW) {                                            // 整条旅程：门后光点聚成八芒星（顶星的放大），再写 Merry Christmas
     stage.style.zIndex = '2';
     finale.open(snap, { figure: true });
     canvas.style.display = 'none'; over.style.display = 'none';
