@@ -12,6 +12,7 @@ import { createKindle } from './kindle.js';
 import { makeFrost, FROST_RECT } from './frost.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
+import { createVeil } from './frostveil.js';
 
 const q = new URLSearchParams(location.search);
 // 整条旅程（默认入口）：这扇窗是开场和结尾。开场只有一个动作：把灯笼带到窗外远处那点暖光，穿过去进第 1 关；
@@ -334,16 +335,17 @@ function beginAway() {
 function updateAway(dt) {
   const a = away; a.t += dt; const t = a.t;
   kindle.melt(FAR.x, FAR.y - 4, 30 + 50 * ease(Math.min(1, t / 1.4)), dt * 1.2);
-  // 第 1 关先在窗后面开演（大幕在洞里拉开）
-  if (t > .7 && !a.started) { a.started = true; theatreP.then(m => m.startTheatre({ arrive: true, keepStage: true })); }
-  const z = ease(Math.min(1, Math.max(0, (t - .9) / 2.6)));
-  const u = Math.min(1, Math.max(0, (t - 1.2) / 2.6)), hole = u <= 0 ? 0 : 4 + diag() * 1.1 * u * u;
-  irisAt(z, hole);
-  if (t > 3.9) {
-    away = null; phase = 'gone'; paused = true;
-    audio.setLevel(0);
-    stage.style.display = 'none'; irisClear();
+  // 第 1 关先在窗后面开演
+  if (t > .5 && !a.started) { a.started = true; theatreP.then(m => m.startTheatre({ arrive: true, keepStage: true })); }
+  // 镜头推向那点暖光；同时霜从玻璃四周长满全屏；再从屏幕中间化开，露出大幕
+  irisAt(ease(Math.min(1, Math.max(0, (t - .6) / 2.2))), 0);
+  if (!a.veil) a.veil = createVeil();
+  if (t < 2.5) a.veil.cover(ease(Math.min(1, Math.max(0, (t - .9) / 1.5))));
+  else {
+    if (stage.style.display !== 'none') { stage.style.display = 'none'; irisClear(); audio.setLevel(0); }
+    a.veil.melt(Math.min(1, (t - 2.6) / 2.0), innerWidth / 2, innerHeight * .5);
   }
+  if (t > 4.7) { a.veil.remove(); away = null; phase = 'gone'; paused = true; }
 }
 // 第 5 关结束时调用：第 5 关还在窗后面，霜从屏幕四周长回来，洞收成窗外那点暖光；带回来的光自己点亮整棵树
 window.__noelWindow = {
@@ -354,16 +356,23 @@ window.__noelWindow = {
     lantern.x = lantern.tx = FAR.x - 36; lantern.y = lantern.ty = FAR.y + 34;
     audio.unlock(); audio.setLevel(1);
     kindle.melt(FAR.x, FAR.y - 4, 60, 1);
-    const t0 = performance.now();
+    // 霜从四周长满全屏，盖住第 5 关；然后从窗外那点暖光化开，露出窗前
+    stage.style.display = 'none';
+    const veil = createVeil(), t0 = performance.now();
+    let covered = false;
     const step = () => {
       const t = (performance.now() - t0) / 1000;
-      const u = 1 - Math.min(1, t / 2.6), z = ease(Math.min(1, Math.max(0, 1 - (t - .4) / 2.6)));
-      irisAt(z, u <= 0 ? 0 : 4 + diag() * 1.1 * u * u);
-      if (t < 3.0) requestAnimationFrame(step); else { irisClear(); onCovered && onCovered(); }
+      if (t < 1.6) veil.cover(ease(Math.min(1, t / 1.5)));
+      else {
+        if (!covered) { covered = true; stage.style.display = ''; onCovered && onCovered(); }
+        const [fx, fy] = farScreen0();
+        veil.melt(Math.min(1, (t - 1.7) / 2.2), fx, fy);
+      }
+      if (t < 4.0) requestAnimationFrame(step); else veil.remove();
     };
-    irisAt(1, diag() * 1.2); step();
+    step();
     // 灯笼慢慢飘回树前；光一缕一缕从灯笼里出去，落到蜡烛、星坠、木马塔上
-    later(3.0, () => { lantern.tx = 195; lantern.ty = 560; });
+    later(3.6, () => { lantern.tx = 195; lantern.ty = 560; });
     const from = () => [lantern.x, lantern.y - 6];
     const toward = (x, y, fn, delay) => later(delay, () => {
       const [x0, y0] = from(), mx = (x0 + x) / 2, my = Math.min(y0, y) - 40;
