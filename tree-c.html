@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>大树原型 B 第二版 · 神迹</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  .hud { position: fixed; left: 10px; top: calc(10px + env(safe-area-inset-top)); font-size: 11px; color: rgba(255,230,200,.6); pointer-events: none; }
+  .start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #f0e2c8; background: rgba(0,0,0,.72); text-align: center; font-size: 18px; }
+  .start small { font-size: 12px; opacity: .7; }
+  .start button { font: inherit; font-size: 16px; padding: 10px 22px; border-radius: 22px; border: 1px solid rgba(255,210,150,.5); background: rgba(255,190,110,.15); color: inherit; }
+  .opts { font-size: 12px; opacity: .8; } .opts a { color: #ffcf8a; }
+  .fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; color: rgba(255,230,200,.6); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; padding: 30px; }
+</style>
+</head>
+<body>
+<script type="module" src="/src/proto/tree/godanim.js"></script>
+</body>
+</html>
