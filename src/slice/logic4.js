@@ -7,6 +7,7 @@ export const G0 = 530, X0 = 42, DX = 4, N = 77;
 export const colX = i => X0 + i * DX;
 export const MAXTILT = .8;
 const REPOSE = 2.3;
+const GROW = 2.4;   // 雪球每滚一趟最多长这么多：一趟不够撞倒树（要 11），得滚回去再滚一次（试玩反馈：一次就撞倒太简单）
 
 export function stage(i) {
   const gnd = new Array(N).fill(G0), snow = new Array(N).fill(0), wet = new Array(N).fill(0);
@@ -32,7 +33,7 @@ export function stage(i) {
     S.crack = { x0: 272, x1: 310 };
     each(272, 310, k => gnd[k] = 580);
     S.tree = { x: 262, fall: 0, down: false };
-    S.ball = { x: 60, v: 0, r: 8, sink: 0, home: 60, roll: 0 };
+    S.ball = { x: 60, v: 0, r: 8, sink: 0, home: 60, roll: 0, cap: 8 + GROW, rest: 0 };
   }
   return S;
 }
@@ -118,7 +119,7 @@ export function createLogic4({ log, fx }) {
     // 雪球
     const B = S.ball;
     if (B) {
-      if (B.sink > 0) { B.sink -= dt; if (B.sink <= 0) { B.x = B.home; B.v = 0; B.r = 8; B.big = false; } }
+      if (B.sink > 0) { B.sink -= dt; if (B.sink <= 0) { B.x = B.home; B.v = 0; B.r = 8; B.big = false; B.cap = 8 + GROW; B.rest = 0; } }
       else {
         const k = idx(B.x), slope = (surf(B.x + 3) - surf(B.x - 3)) / 6;
         const onIce = S.pond && B.x > S.pond.x0 && B.x < S.pond.x1 && S.pond.ice >= 1;
@@ -126,8 +127,10 @@ export function createLogic4({ log, fx }) {
         B.v += 300 * (Math.sin(W.tilt) + Math.cos(W.tilt) * slope * .9) * dt;
         const damp = S.wet[k] > .5 ? 7 : onIce ? .05 : S.snow[k] > 1 ? .9 : .5;
         B.v *= Math.exp(-damp * dt);
+        // 停稳之后再滚起来，算新的一趟：这一趟最多再长 GROW
+        if (Math.abs(B.v) < 6) B.rest += dt; else { if (B.rest > .35) B.cap = Math.min(14, B.r + GROW); B.rest = 0; }
         B.x += B.v * dt; B.roll += B.v * dt / Math.max(4, B.r);
-        if (S.snow[k] > 1 && S.wet[k] < .5 && Math.abs(B.v) > 8 && B.r < 14) { const m = Math.min(S.snow[k] - .5, Math.abs(B.v) * dt * .06); S.snow[k] -= m; B.r = Math.min(14, B.r + m * .8); if (B.r > 11 && !B.big) { B.big = true; log.state('雪球滚大了'); } }
+        if (S.snow[k] > 1 && S.wet[k] < .5 && Math.abs(B.v) > 8 && B.r < B.cap) { const m = Math.min(S.snow[k] - .5, Math.abs(B.v) * dt * .06); S.snow[k] -= m; B.r = Math.min(B.cap, B.r + m * .8); if (B.r > 11 && !B.big) { B.big = true; log.state('雪球滚大了'); } }
         if (onWater) { B.sink = 1.6; log.attempt('雪球沉进水里'); fx.splash(B.x); }
         const T_ = S.tree;
         if (T_ && !T_.down && B.x + B.r > T_.x - 3 && B.v > 0) {
@@ -153,7 +156,7 @@ export function createLogic4({ log, fx }) {
   function tips() {
     if (S.i === 0) return ['按住球下面的摇篮底座左右拖，雪景球会倾斜，干的粉雪会往低处流。鹿被太深的粉雪挡住了。', '按住底座往右拖住不放，鹿前面的雪堆会流进右边的裂缝，落进去的雪会卡住；雪堆流走后松手就行。'];
     if (S.i === 1) return ['要往左倒，把中间的雪堆倒进左边的裂缝——可右边通往高台的雪坡也会被一起倒掉。有没有办法让雪坡“粘住”？', '晒暖的羊毛雪会结成一块毡，变黏，倾斜也不会流。把灯贴近球的正上方（靠近 = 暖），等右边雪坡变得灰一些、平一些。中间的雪堆有石檐挡着，晒不到。', '雪坡变湿后，灯留在原处，按住底座往左拖。'];
-    return ['雪球在左边的浅坑里，滚过粉雪会变大，够大、够快才能撞倒枯树，让树横在裂缝上。', '湖是水的话雪球会沉下去。先把灯拿远让湖结冰，再按住底座往右拖，让雪球冲出去。'];
+    return ['雪球在左边的浅坑里，滚过粉雪会变大，够大、够快才能撞倒枯树，让树横在裂缝上。', '湖是水的话雪球会沉下去。先把灯拿远让湖结冰，再按住底座往右拖，让雪球冲出去。', '滚一趟只能长大一点。雪球停在树旁边以后，往左拖让它滚回粉雪上，再往右拖滚一次。'];
   }
 
   return {
