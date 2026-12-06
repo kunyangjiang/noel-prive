@@ -177,7 +177,7 @@ export function startSlice(opts = {}) {
 
   // ---------- 输入 ----------
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3();
-  let gesture = null;
+  let gesture = null, lampRange = null;
   function toPlane(e) {
     ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -369,8 +369,11 @@ export function startSlice(opts = {}) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
     modeT += dt;
 
-    // 镜头可见范围 → 灯笼能去的地方（设计坐标）
-    const bounds = lampBounds();
+    // 镜头可见范围 → 灯笼能去的地方（设计坐标）。只在拖灯时按当前镜头更新：
+    // 按住底座时镜头会去跟雪球，范围跟着移动会把灯推近球、自己变暖（试玩反馈）
+    const swaying = (gesture && gesture.kind === 'tilt') || ballFocus > .02 || Math.abs(tiltNow()) > .01;
+    if (!lampRange || (gesture && gesture.kind === 'lamp') || !swaying) lampRange = lampBounds();
+    const bounds = lampRange;
     const operable = mode === 'play';
     log.tick(dt, { down: !!gesture, operable });
     if (lg) lg.update(mode === 'arrive' ? 0 : mode === 'play' || mode === 'end' ? dt : dt * .5, bounds);   // 落进来的时候规则不走，鹿不会自己出发
