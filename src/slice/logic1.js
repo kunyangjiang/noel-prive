@@ -32,6 +32,7 @@ export function createLogic1({ log, fx = {} }) {
   const bird = { p: 1, mode: 'sleep', fly: null, cool: 0, head: 0, lookRing: 0, x: PERCH[1].x, y: PERCH[1].y, flap: 0 };
   const S = { phase: 'room', ringA: 0, ringV: 0, pull: 0, curtain: 0, rodDip: 0, frost: 1, sunSweep: 0, lastAng: null, globeT: 0, poolStill: 0, pool: 0, finished: false, glint: 0, speed: 0 };
   const perch = PERCH.map(p => ({ ...p }));
+  const REACT = .15, seen = { now: 0, q: [] };
 
   const swing = v => { S.ringV += v; };
 
@@ -66,13 +67,17 @@ export function createLogic1({ log, fx = {} }) {
     S.poolStill = S.speed < 30 && S.pool > .45 ? S.poolStill + dt : 0;
 
     // ---- 猫 ----
-    if (S.pool < .3) cat.dim += dt; else cat.dim = 0;
-    const near = Math.abs(L.x - cat.x) < 170;
+    // 猫的反应慢半拍：它看到的是 0.15 秒前的光斑，再加上换姿势的 0.12 秒，合起来约 0.3 秒才动（位置、亮度、动没动）
+    seen.q.push({ t: seen.now += dt, x: L.x, pool: S.pool, still: S.poolStill });
+    while (seen.q.length > 1 && seen.q[1].t <= seen.now - REACT) seen.q.shift();
+    const V = seen.q[0];
+    if (V.pool < .3) cat.dim += dt; else cat.dim = 0;
+    const near = Math.abs(V.x - cat.x) < 170;
     if (cat.mode === 'sleep') {
-      if (S.poolStill > .5 && near) { cat.mode = 'chase'; cat.target = clamp(L.x, 20, 370); F('wake')(); log.state('猫醒了'); }
+      if (V.still > .5 && near) { cat.mode = 'chase'; cat.target = clamp(V.x, 20, 370); F('wake')(); log.state('猫醒了'); }
     } else {
       // 醒着、地上的光斑够亮：目标一直是光斑（不必等它停下）
-    if (S.pool > .45) { cat.mode = 'chase'; cat.target = clamp(L.x, 20, 370); }
+    if (V.pool > .45) { cat.mode = 'chase'; cat.target = clamp(V.x, 20, 370); }
       // 光斑暗下去一会儿：猫在原地蜷起来睡（地板被灯烤暖了）。不回凳子，所以不用抢时间。
       if (cat.mode === 'chase' && cat.dim > 1.6 && Math.abs(cat.target - cat.x) < 3) {
         cat.mode = 'sleep'; F('purr')(true); setTimeout(() => F('purr')(false), 2500);
@@ -80,10 +85,10 @@ export function createLogic1({ log, fx = {} }) {
       }
     }
     cat.swipe = Math.max(0, cat.swipe - dt * 2.2);
-    // 步态：先算"想要"的姿势，同一个想法持续 0.2 秒才真的换剪影，免得两种姿势来回闪
+    // 步态：先算"想要"的姿势，同一个想法持续 0.12 秒才真的换剪影，免得两种姿势来回闪
     let want = cat.mode === 'sleep' ? 'sleep' : 'sit';
     if (cat.mode === 'chase') {
-      const moving = S.pool > .45 && S.poolStill < .3;   // 光斑还在动：伏低一步步跟；停下：冲过去扑
+      const moving = V.pool > .45 && V.still < .3;   // 光斑还在动：伏低一步步跟；停下：冲过去扑
       const goX = cat.target;
       if (cat.stool && Math.abs(goX - CAT_HOME) > 10) { cat.stool = false; cat.jump = 1; F('hop')(); }   // 跳下凳子
       if (!cat.stool) {
@@ -104,7 +109,7 @@ export function createLogic1({ log, fx = {} }) {
       }
     }
     if (want === cat.gait || want === 'sleep') { cat.gait = want; cat.gaitHold = 0; }
-    else if ((cat.gaitHold += dt) > .2) { if (want === 'stalk' && cat.gait !== 'stalk') cat.stepT = 0; cat.gait = want; cat.gaitHold = 0; }
+    else if ((cat.gaitHold += dt) > .12) { if (want === 'stalk' && cat.gait !== 'stalk') cat.stepT = 0; cat.gait = want; cat.gaitHold = 0; }
     cat.run = cat.gait === 'run' ? 1 : 0; cat.stalk = cat.gait === 'stalk' ? 1 : 0;
     cat.y = cat.stool ? STOOL.top : FLOOR;
     // 猫在凳子上醒着，偶尔拍一下拉环（窗帘只动一点点）
