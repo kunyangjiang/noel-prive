@@ -1582,7 +1582,9 @@ function curtainOnly() {
     Promise.all([import('../../art/greeting.js'), loadExtras('greet', {})]).then(([m, ex]) => { const el = m.showGreeting(document.body, { instant: true, more: ex?.more }); el.style.bottom = 'auto'; el.style.top = `${gy}px`; el.style.transform = 'translate(-50%,-50%)'; res(el); }).catch(() => res(null));
   })));
   if (import.meta.env.DEV && opts.finalOnly) {   // 开发时的 ?letter：不谢幕，直接是谢幕之后回到窗前的样子
-    loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ }); return;
+    loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ })
+      .then(x => (x && x.endAfter || new Promise(r => setTimeout(r, 3500))).then(() => showEnd()));   // 和真正的结尾一样出 End，方便本机预览
+    return;
   }   // 开发时的 ?letter：不谢幕，直接是谢幕之后回到窗前的样子
   const el = document.createElement('div');
   el.textContent = '轻触，谢幕';
