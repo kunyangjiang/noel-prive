@@ -3,6 +3,35 @@
 import * as THREE from 'three';
 import { wood, lacquer, brass, snowMaterial, glassMaterial, backdropMaterial, feltMaterial, toFelt } from './mat.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// 手机性能：把一个组里不动、同材质、同投影设置的小零件并成一块（画面不变，绘制次数少很多）。
+// 只并 root 下面整条链都不动的网格；skip 里的（会单独动、单独换显示的）和它们的子孙不碰。
+// 并好的网格记下每块原来的顶点数（userData.parts），化雪掉颗粒时按原来一块块算，颗粒数不变。
+export function mergeStatic(root, skip = []) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), groups = new Map();
+  const walk = o => {
+    for (const c of [...o.children]) {
+      if (skip.includes(c) || c.isLight || !c.visible) continue;
+      if (c.isMesh && !c.isInstancedMesh && c.children.length === 0 && !Array.isArray(c.material) && !c.material.transparent && !c.geometry.morphAttributes.position) {
+        const g = c.geometry, key = [c.material.uuid, c.castShadow, c.receiveShadow, !!g.index, Object.keys(g.attributes).sort().join()].join('|');
+        if (!groups.has(key)) groups.set(key, []); groups.get(key).push(c);
+      } else if (!c.isMesh) walk(c);
+    }
+  };
+  walk(root);
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map(m => { const g = m.geometry.clone(); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); return g; });
+    const merged = mergeGeometries(geos, false); if (!merged) continue;
+    const m0 = list[0], mesh = new THREE.Mesh(merged, m0.material);
+    mesh.castShadow = m0.castShadow; mesh.receiveShadow = m0.receiveShadow; mesh.userData.parts = list.map(m => m.geometry.attributes.position.count);
+    list.forEach(m => { m.parent.remove(m); m.geometry.dispose(); }); geos.forEach(g => g.dispose());
+    root.add(mesh);
+  }
+  return root;
+}
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 export const FLOOR_Y = -0.3636;                // 球里雪地的高度（设计坐标 y=530）
@@ -275,6 +304,7 @@ export function makePyramid(seed = 7) {
   }
   const star = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? .006 : .015; i ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
   const st = add(vane, new THREE.ExtrudeGeometry(star, { depth: .003, bevelEnabled: false }), b, 0, .022, -.0015);
+  mergeStatic(g, [rot]); mergeStatic(rot);   // 74 块 → 十几块（转的和不动的各自并）
   return { group: g, rot, vane, star: st, flames, flameM, spin: 0, speed: 0 };
 }
 
@@ -336,6 +366,7 @@ export function makeFir(h, r, seed = 1) {
     const cap = new THREE.Mesh(new THREE.ConeGeometry(tr * .72, th * .42, 9), snowM); cap.position.y = y + th * .74; cap.castShadow = true; g.add(cap);
     caps.push(cap);
   }
+  mergeStatic(g, caps);   // 积雪会单独缩放，不并
   return { group: g, caps, h, r, shake: 0, capT: 1 };
 }
 
@@ -371,7 +402,51 @@ export function makeFeltFir(h, r, seed = 1) {
     const a = rr() * 6.28, k = .2 + i * .25, tr = r * 1.08 * (1 - k * .9) * .95, y = h * (.2 + k * .55);
     const b = new THREE.Mesh(new THREE.SphereGeometry(r * .11, 10, 8), red); b.position.set(Math.cos(a) * tr, y, Math.sin(a) * tr); g.add(b);
   }
+  mergeStatic(g, caps);
   return { group: g, caps };
+}
+
+/* ---------------- 彩蛋：小屋门前的小东西（纯装饰，不参与玩法） ---------------- */
+// 拐杖糖：一根弯头的管子，切成一节节红白相间
+function makeCane(M, h = .05, r = .0042) {
+  const g = new THREE.Group(), red = M(0xc0302a), white = M(0xf4efe6);
+  const pts = []; for (let i = 0; i <= 8; i++) pts.push(new THREE.Vector3(0, i / 8 * h * .78, 0));
+  const R = h * .14; for (let i = 1; i <= 10; i++) { const a = i / 10 * Math.PI; pts.push(new THREE.Vector3(R - R * Math.cos(a), h * .78 + R * Math.sin(a), 0)); }
+  const path = new THREE.CatmullRomCurve3(pts), N = 12;
+  for (let k = 0; k < N; k++) {
+    const sub = new THREE.CatmullRomCurve3(Array.from({ length: 5 }, (_, j) => path.getPointAt(Math.min(1, (k + j / 4) / N))));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(sub, 4, r, 8, false), k % 2 ? white : red); m.castShadow = true; g.add(m);
+  }
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), red); cap.position.copy(path.getPointAt(1)); g.add(cap);
+  return g;
+}
+// 毛毡圣诞袜：红袜身（鼓鼓的挤出形）、白绒袜口、绿袜跟
+function makeFeltStocking() {
+  const g = new THREE.Group();
+  const sh = new THREE.Shape(); sh.moveTo(-.008, 0); sh.lineTo(-.008, -.02); sh.quadraticCurveTo(-.009, -.032, .002, -.033); sh.lineTo(.011, -.033); sh.quadraticCurveTo(.019, -.031, .017, -.024); sh.quadraticCurveTo(.015, -.019, .006, -.018); sh.lineTo(.007, 0); sh.lineTo(-.008, 0);
+  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: .004, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 3, curveSegments: 10 }), feltMaterial({ color: 0xb8352a }));
+  body.castShadow = true; g.add(body);
+  const toe = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), feltMaterial({ color: 0x3f7a4c })); toe.scale.set(.0055, .0055, .0035); toe.position.set(.013, -.027, .003); g.add(toe);
+  const cuff = new THREE.Mesh(new RoundedBoxGeometry(.021, .009, .01, 2, .0035), feltMaterial({ color: 0xf4f0e8, fluff: 1 })); cuff.position.set(-.0005, .002, .002); g.add(cuff);
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(.003, .0008, 4, 10), feltMaterial({ color: 0xc9a45a })); loop.position.set(-.006, .009, .002); g.add(loop);
+  return g;
+}
+// 小木雕圣诞老人：车出来的几段木头，刷了彩漆（红袍、白胡子、黑腰带、红帽子和白绒球）
+function makeWoodSanta() {
+  const g = new THREE.Group(), red = lacquer(0xa8281e, .45), white = lacquer(0xf6f2ea, .6), skin = lacquer(0xe8b894, .5), black = lacquer(0x1c1412, .4);
+  const add = (geo, m, x, y, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+  add(new THREE.CylinderGeometry(.012, .021, .042, 14), red, 0, .021);                  // 袍子
+  add(new THREE.CylinderGeometry(.0205, .0215, .004, 14), white, 0, .002);              // 袍子下摆的白边
+  add(new THREE.CylinderGeometry(.0172, .0178, .0045, 14), black, 0, .022);             // 腰带
+  add(new THREE.BoxGeometry(.006, .005, .002), lacquer(0xd8b04a, .3), 0, .022, .0178);  // 皮带扣
+  add(new THREE.SphereGeometry(.0105, 14, 10), skin, 0, .05);                           // 头
+  const beard = add(new THREE.ConeGeometry(.0092, .019, 12), white, 0, .0385, .0085); beard.rotation.x = Math.PI + .2;   // 胡子
+  add(new THREE.SphereGeometry(.0022, 8, 6), lacquer(0xc8584a, .4), 0, .051, .0105);    // 鼻子
+  add(new THREE.CylinderGeometry(.0112, .0112, .004, 14), white, 0, .0585);             // 帽檐
+  const hat = add(new THREE.ConeGeometry(.0105, .024, 14), red, .002, .071); hat.rotation.z = -.25;
+  add(new THREE.SphereGeometry(.0035, 8, 6), white, .0055, .082);                        // 帽尖的绒球
+  [-1, 1].forEach(s => { const a = add(new THREE.CapsuleGeometry(.0045, .016, 3, 8), red, s * .016, .03); a.rotation.z = s * .35; add(new THREE.SphereGeometry(.0042, 8, 6), white, s * .0195, .02); });   // 胳膊和白手套
+  return g;
 }
 
 /* ---------------- 毛毡小屋：圆角的墙、两片鼓鼓的屋顶、一个羊毛雪枕头 ---------------- */
@@ -387,6 +462,9 @@ function makeFeltCabin(winM) {
   const chim = new THREE.Mesh(new THREE.CapsuleGeometry(.017, .05, 4, 10), feltMaterial({ color: 0x6e5a52 })); chim.position.set(.055, .24, -.03); chim.castShadow = true; g.add(chim);
   [[-.05, .08], [.05, .08]].forEach(([x, y]) => { const wn = new THREE.Mesh(new RoundedBoxGeometry(.038, .044, .01, 2, .004), winM); wn.position.set(x, y, .077); g.add(wn); });
   const door = new THREE.Mesh(new RoundedBoxGeometry(.044, .075, .012, 2, .006), feltMaterial({ color: 0x4a2c1c })); door.position.set(0, .04, .077); g.add(door);
+  // 彩蛋：门上挂一只毛毡圣诞袜，门右边的雪里插一根毛毡拐杖糖（木雕世界里那儿站着小圣诞老人）
+  const stocking = makeFeltStocking(); stocking.scale.setScalar(1.35); stocking.position.set(0, .066, .084); stocking.rotation.z = .06; g.add(stocking);
+  const cane = makeCane(c => feltMaterial({ color: c }), .075, .0055); cane.position.set(.13, -.004, .09); cane.rotation.set(.1, -.6, -.14); g.add(cane);
   return g;
 }
 
@@ -403,11 +481,14 @@ function makeCabin() {
   [[-.05, .08, .081], [.05, .08, .081]].forEach(([x, y, z]) => { const wn = new THREE.Mesh(new THREE.PlaneGeometry(.035, .04), winM); wn.position.set(x, y, z); g.add(wn); });
   const door = new THREE.Mesh(new THREE.PlaneGeometry(.04, .07), lacquer(0x3a2416, .6)); door.position.set(0, .035, .0815); g.add(door);
   const lamp = new THREE.PointLight(0xffa050, 0, .6, 2); lamp.position.set(0, .08, .14); g.add(lamp);
+  // 彩蛋：门边站着一个小木雕圣诞老人（木雕世界才有；毛毡世界换成门上的袜子和雪里的拐杖糖）
+  const santa = makeWoodSanta(); santa.scale.setScalar(1.4); santa.position.set(.14, 0, .08); santa.rotation.y = -.35; g.add(santa);
   // 烟：几片会上升、变大、变淡的小团
   const smoke = [];
   const smM = new THREE.MeshBasicMaterial({ color: 0xd8dde4, transparent: true, opacity: 0, depthWrite: false });
   for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(.018, 8, 6), smM.clone()); s.position.set(.05, .27, -.03); s.userData.t = -1; g.add(s); smoke.push(s); }
+  mergeStatic(g, [lamp, ...smoke]);
   const woodParts = [...g.children].filter(o => o !== lamp && !smoke.includes(o));
-  const felt = makeFeltCabin(winM); felt.visible = false; g.add(felt);
+  const felt = mergeStatic(makeFeltCabin(winM)); felt.visible = false; g.add(felt);
   return { group: g, winM, lamp, smoke, flicker: 0, woodParts, felt };
 }

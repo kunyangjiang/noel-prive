@@ -428,7 +428,7 @@ export function createIce(host, audio, { onDone, intro = false } = {}) {
     advance(x) { rib = Math.min(1, rib + x); },
     dispose() {
       cancelAnimationFrame(raf); removeEventListener('resize', resize);
-      renderer.dispose(); el.remove();
+      renderer.dispose(); renderer.forceContextLoss(); el.remove();   // forceContextLoss：立刻交还 WebGL 画布（Safari 不会马上回收，连开多个画布会被系统强制重载页面）
     },
   };
 }

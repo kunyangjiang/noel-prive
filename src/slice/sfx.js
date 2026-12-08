@@ -2,21 +2,29 @@
 // 持续的几层：风（冷、夜里起）、雪流动的沙沙声、摇起来的雪花声、灯笼的火声（靠近玻璃时）。
 // 一次性的：水滴、冰的细碎噼啪、积雪落下的“噗”、雪球、枯树倒下、溅水。
 import { createAudio } from '../audio.js';
+import { createBgm } from './bgm.js';
 
-export function createSfx() {
-  const base = createAudio();
-  let ctx = null, out = null, noiseBuf = null, brownBuf = null;
+export function createSfx(opts = {}) {
+  // 全程响度统一（K 加权，3 秒短时响度）：只抬持续的环境层（风、雪流、雪花、火苗）+9.5 dB——原来只有约 -40～-44，
+  // 比窗前开场和大树音乐低 15～25 dB。一次性的音效（开幕的幕布声、点火、拨音、倒树、溅水……）保持原来的音量
+  // （业主：本来就不小的声音被一起抬得太大了）。
+  const LOUD = opts.loud ?? 3;
+  const base = createAudio(opts);
+  let ctx = null, out = null, bedOut = null, noiseBuf = null, brownBuf = null;
   const beds = {};
+  let meowBuf = null;
+  let bgm = null, want = false, waiting = false, wantTier = 1;   // 关卡的背景音乐（slice/bgm.js）：各关共用这一个 sfx，所以换关时音乐接着放、不从头来
   function noise() { if (!noiseBuf) { const n = ctx.sampleRate * 2; noiseBuf = ctx.createBuffer(1, n, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(); s.buffer = noiseBuf; return s; }
   function brown() { if (!brownBuf) { const n = ctx.sampleRate * 2; brownBuf = ctx.createBuffer(1, n, ctx.sampleRate); const d = brownBuf.getChannelData(0); let l = 0; for (let i = 0; i < n; i++) { l = (l + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = l * 3.5; } } const s = ctx.createBufferSource(); s.buffer = brownBuf; return s; }
   function bed(name, make) {
-    const g = ctx.createGain(); g.gain.value = 0; g.connect(out);
+    const g = ctx.createGain(); g.gain.value = 0; g.connect(bedOut);
     const parts = make(g); beds[name] = { g, ...parts };
   }
   function ensure() {
     if (ctx || !base.ctx) return !!ctx;
     ctx = base.ctx;
     out = ctx.createGain(); out.gain.value = .9; out.connect(ctx.destination);
+    bedOut = ctx.createGain(); bedOut.gain.value = LOUD; bedOut.connect(out);   // 持续层多抬的那一截
     // 风：低通噪声，截止频率被一个很慢的随机量推来推去
     bed('wind', g => {
       const s = noise(); s.loop = true;
@@ -49,9 +57,38 @@ export function createSfx() {
     const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + .015); g.gain.setTargetAtTime(0, t + .015, dur / 4);
     s.connect(lp); lp.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + dur + .2);
   }
+  // iOS 只认手指抬起为有效手势：每次抬起都解锁一次（各关只在按下时调 unlock，单靠它在手机上会一直挂着）
+  const lift = () => base.unlock();
+  addEventListener('touchend', lift, { passive: true }); addEventListener('pointerup', lift);
   return {
     base,
     unlock() { base.unlock(); ensure(); },
+    /** 关卡背景音乐：on 开（已经在放就不动）、off 淡出；tier：这一关用到第几层乐器（1–4） */
+    //   iOS 上 AudioContext 可能还挂着（要等手指抬起才解锁）：挂着时排的音符时钟不走，所以等它真的跑起来再开始
+    music(on, fade, tier) {
+      if (!ensure()) return; want = on; if (tier) wantTier = tier;
+      if (!on) { if (bgm) bgm.stop(fade ?? 1.5); return; }
+      const go = () => { if (!want) return; const first = !bgm; bgm = bgm || createBgm(ctx); bgm.setTier(wantTier, first ? .01 : 4); bgm.start(fade ?? 2.5); };
+      if (ctx.state === 'running') { go(); return; }
+      if (waiting) return; waiting = true;
+      const h = () => { if (ctx.state !== 'running') return; ctx.removeEventListener('statechange', h); waiting = false; go(); };
+      ctx.addEventListener('statechange', h); base.unlock();
+    },
+    /** 完整放一遍（第 4 层乐器，从头到尾 32 小节，落在主和弦上停）：谢幕看完节目单以后（业主 2026-12-07） */
+    musicOnce(tier = 4, fade = 1.5) {
+      if (!ensure()) return;
+      const go = () => { const b = createBgm(ctx); b.setTier(tier, .01); b.setAhead(2.5); b.start(fade, 0, { once: true }); };
+      if (ctx.state === 'running') go(); else { const h = () => { if (ctx.state !== 'running') return; ctx.removeEventListener('statechange', h); go(); }; ctx.addEventListener('statechange', h); base.unlock(); }
+    },
+    /** 背景音乐提前排多少秒（交给大树前调长：搭大树时主线程会停很久，音乐不能断） */
+    musicAhead(sec) { bgm?.setAhead(sec); },
+    /** 猫叫一声（和谢幕里的是同一段录音）：第 1 关灯把猫叫醒时（业主）；两声之间至少隔 5 秒 */
+    meow() {
+      if (!ensure()) return; const now = ctx.currentTime; if (now - (this._meowAt ?? -9) < 5) return; this._meowAt = now;
+      (meowBuf ||= fetch(new URL('../curtain/meow.wav', import.meta.url)).then(r => r.arrayBuffer()).then(a => ctx.decodeAudioData(a))).then(b => {
+        const s = ctx.createBufferSource(); s.buffer = b; const g = ctx.createGain(); g.gain.value = .14; s.connect(g); g.connect(out); s.start(ctx.currentTime + .02);
+      }).catch(e => console.warn('猫叫', e));
+    },
     /** 每帧：wind 0..1，flow 0..1，flurry 0..1，flame 0..1 */
     beds({ wind = 0, flow = 0, flurry = 0, flame = 0 }) {
       if (!ensure()) return;

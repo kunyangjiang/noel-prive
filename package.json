@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "seal": "node scripts/seal.mjs"
   },
   "devDependencies": {
     "vite": "^8.4.1"

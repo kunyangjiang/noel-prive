@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
+import { attachExtras } from '../extras.js';
 import { approach } from './geom.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -53,9 +54,10 @@ export function startCross(opts = {}) {
   // ---------- 冰面、钟罩、窗 ----------
   const ice = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.MeshLambertMaterial({ color: 0x1d2a3c }));
   ice.rotation.x = -Math.PI / 2; scene.add(ice);
+  const ext = attachExtras('L5', { THREE, scene });
   // 罩子坐在窗台上：一圈深色木底座，窗台，身后是夜里的窗（只是一个框，图形不抢罩子）
   const wood = new THREE.MeshLambertMaterial({ color: 0x2a1a12 });
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, .1, 72), wood); plinth.position.y = -.05; scene.add(plinth);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, .1, 72), wood); plinth.position.y = -.058; scene.add(plinth);   // 顶面略低于冰面：两个面重合会抢深度，镜头一动底部就闪出一道道扇形的花纹
   const SILL_Y = -.1;
   const sill = new THREE.Mesh(new THREE.BoxGeometry(7, .16, 3), new THREE.MeshLambertMaterial({ color: 0x1c130e })); sill.position.set(0, SILL_Y - .08, .2); scene.add(sill);
   const win = new THREE.Group(); win.position.set(0, SILL_Y, -1.75); scene.add(win);
@@ -211,7 +213,7 @@ export function startCross(opts = {}) {
 
   // ---------- 结出来的玻璃 ----------
   const crystals = new Map();      // piece.id → 画面
-  let firstReveal = true, finT = -1, greeted = false, winLoading = false;
+  let firstReveal = true, finT = -1, greeted = false, winLoading = false, musicHeld = false;
   const magOf = b => (b.d + Math.hypot(b.w.h[0] - b.w.c[0], b.w.h[1] - b.w.c[1], b.w.h[2] - b.w.c[2])) / b.d;
   function makeCrystal(pc, fall) {
     const star = pc.kind === 'star';
@@ -342,7 +344,7 @@ export function startCross(opts = {}) {
   }
   const move = (e, sticky = true) => lg.drag(dirAt(e), snapAt(e, sticky));
   cv.addEventListener('pointerdown', e => {
-    sfx.unlock();
+    sfx.unlock(); if (finT < 0) sfx.music(true, undefined, 4);   // 关卡背景音乐（已经在放就接着放；过关以后不再开）
     if (mode === 'start') { mode = 'intro'; modeT = 0; ui.querySelector('#cx-start').style.opacity = '0'; return; }
     if (mode === 'intro') { if (modeT > 1.5) modeT = Math.max(modeT, INTRO_T - .6); return; }
     if (busy || finT >= 0) return;
@@ -370,7 +372,7 @@ export function startCross(opts = {}) {
   injectCss();
   const ui = document.createElement('div'); ui.className = 'sl-ui';
   ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:15px/1.5 system-ui,sans-serif;color:#dfe6f2';
-  ui.innerHTML = `<button class="sl-reset" aria-label="重来这一段"></button><button class="sl-bulb" aria-label="提示"></button><div class="sl-tip"></div>
+  ui.innerHTML = `<button class="sl-reset" aria-label="重来这一段"></button><button class="sl-bulb" aria-label="提示"></button><div class="sl-tip"><span></span><button class="sl-tip-x" aria-label="关上提示">×</button></div>
     <div id="cx-start" style="position:absolute;bottom:16%;left:0;right:0;text-align:center;opacity:${opts.arrive ? 0 : .85};transition:opacity .8s">轻触</div>
     <div id="cx-rings" style="position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .25s">${BAND.map((r, i) => `<i style="position:absolute;left:${-r}px;top:${-r}px;width:${2 * r}px;height:${2 * r}px;border-radius:50%;border:1px solid rgba(255,220,170,.35);box-sizing:border-box;transition:background .2s,border-color .2s"></i>`).join('')}</div>
     <div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1s">拖动玻璃外的灯</div>
@@ -380,15 +382,16 @@ export function startCross(opts = {}) {
   // 和前几关一样：左上「重来这一段」（把叠起来的那一摞推倒，雪还回去），右上「提示」由浅到深
   const TIPS = [
     '把灯拖到尖顶窗外再松手：两道光交叉的地方会结出玻璃。',
-    '拉住灯的时候，手指离窗越远，灯就离得越远，光越细，结出来的那一层越小。',
-    '结出来的会一层层叠起来，上面比下面宽就会倒。先结最大的一层，再结小的，最后用两扇星窗结一颗星。',
+    '拖着灯时，手指离窗越远，灯就退得越远：光越细，结出的这一层就越小。',
+    '结出的玻璃会一层层往上叠，上层比下层宽就会倒。所以先结最大的一层，再一层比一层小，最后用两扇星窗结出顶上的星星。',
   ];
   const tipState = { n: 0, hold: 0 };
+  onTap(ui.querySelector('.sl-tip-x'), () => { tipState.hold = 0; });   // 业主：提示要能手动关
   onTap(ui.querySelector('.sl-reset'), () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); } });
   onTap(ui.querySelector('.sl-bulb'), () => {
     if (tipState.hold > 0 && tipState.n >= TIPS.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(TIPS.length, tipState.n + 1); tipState.hold = 11; hintOff();
-    ui.querySelector('.sl-tip').textContent = TIPS[tipState.n - 1]; log.bulb(tipState.n, TIPS[tipState.n - 1]);
+    ui.querySelector('.sl-tip span').textContent = TIPS[tipState.n - 1]; log.bulb(tipState.n, TIPS[tipState.n - 1]);
   });
   if (PLAYTEST) ui.querySelector('#cx-pt').onclick = () => showSummary(log);
 
@@ -413,6 +416,7 @@ export function startCross(opts = {}) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; T += dt;
     log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
     if (finT >= 0) finT += dt;
+    ext.update(dt, T, { finT });
     modeT += dt;
     tipState.hold = Math.max(0, tipState.hold - dt);
     ui.querySelector('.sl-tip').classList.toggle('on', tipState.hold > 0 && finT < 0);
@@ -537,19 +541,25 @@ export function startCross(opts = {}) {
     const rate = mode !== 'play' ? 40 : busy ? 4 : gesture ? 6 : finT >= 0 ? 1.6 : 3.4;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], shot.pos[k], rate, dt); cam.look[k] = approach(cam.look[k], shot.look[k], rate, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
-    // 刷新后直接从第 5 关接着玩：窗前那扇窗还没加载，快结束时在看不见的地方先把它备好，结尾照常是门合回窗前
-    if (finT > 3 && !winLoading && !window.__noelWindow && window.__noelJourney) {
-      winLoading = true; const st = document.getElementById('stage'); if (st) st.style.display = 'none';
-      window.__noelFlow = 'journey'; import('../main.js');
+    // 整条旅程：快结束时先把大树（代码和配乐）取回来；收尾时黑幕盖下，第 5 关交还画布，接大树的 3D 窗前序幕
+    // 业主：背景音乐不在过关时停，一直放到大树开场——光球落进煤油灯、灯光占满画面、窗框刚浮出来（黑场刚结束）时才慢慢淡掉。
+    //   单独打开第 5 关（不接大树）时照旧在过关后淡完
+    if (finT > 2.6 && !window.__noelJourney) sfx.music(false, 2.6);
+    if (finT >= 0 && window.__noelJourney && !musicHeld) { musicHeld = true; sfx.musicAhead(8); setTimeout(() => sfx.music(false, 3.5), 40000); }   // 排远一点：搭大树时主线程停多久都不断；保底：大树没接上 40 秒后也淡掉
+    if (finT > 3 && !winLoading && window.__noelJourney) {
+      winLoading = import('../proto/tree/godanim.js').then(m => { m.preloadGrandTree(); return m; });
     }
-    if (finT > 5.6 && !greeted && window.__noelWindow && (!winLoading || finT > 6.2)) {   // 整条旅程：窗上的霜长回来，第 5 关收进窗外那点暖光
+    if (finT > 5.6 && !greeted && window.__noelJourney && winLoading) {
       greeted = true;
-      window.__noelWindow.epilogue({ onCovered: () => {
-        alive = false;
-        removeEventListener('resize', resize); ui.remove(); cv.remove();
+      winLoading.then(m => m.runGrandTree({ journey: true, ctx: sfx.base?.ctx || null, fromCanvas: cv, onLamp: () => sfx.music(false, 3.5), ball: (() => {   // 彩色玻璃里那颗光球：屏幕位置和光晕直径（像素），衔接时由它飞出去
+          const v = lampPos.clone().project(camera), dist = camera.position.distanceTo(lampPos);
+          return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, .36 / dist * innerHeight / 2 / Math.tan(camera.fov * Math.PI / 360)]; })(),
+        onFreeze: () => { alive = false; sfx.beds({}); ui.remove(); lamp.visible = false; composer.render(0); },   // 最后一帧不画光球（玻璃仍被它照亮）：光球由页面上的那颗接着飞   // 停在最后一帧（画布留着这张画，大树在底下搭）
+        onCovered: () => {
+        removeEventListener('resize', resize); cv.remove();
         scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-        renderer.dispose(); log.save();
-      } });
+        renderer.dispose(); renderer.forceContextLoss(); log.save();   // 立刻交还 WebGL 画布
+      } }));
     }
     if (finT > 5.2 && !greeted && !window.__noelWindow && !window.__noelJourney) {   // 单独打开第 5 关时：一粒光从星上落下，手写 Merry Christmas
       greeted = true;
@@ -558,6 +568,15 @@ export function startCross(opts = {}) {
     }
     composer.render(dt);
   }
+  // 预热：平时藏着的东西（拖动时的导轨和圆点、顶上的光柱）和结出来的玻璃，着色器现在就编好。
+  // 原来第一次结玻璃、第一次拖窗时现编，手机上会停一下；现在第 4 关交过来的光幕还盖着
+  { const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    const dummy = new THREE.Mesh(new THREE.BoxGeometry(.01, .01, .01), glassMaterial(0)); scene.add(dummy);   // 材质不释放：释放了 three 会把编好的程序一起删掉
+    // 要对着后期处理的离屏图编：场景都是先画到那里再上屏，两种情况着色器不一样（对着屏幕编出来的那套根本用不上）
+    renderer.setRenderTarget(composer.renderTarget1);
+    try { renderer.compile(scene, camera); } catch (e) { console.warn('预热', e); }
+    renderer.setRenderTarget(null);
+    scene.remove(dummy); hidden.forEach(o => { o.visible = false; }); }
   requestAnimationFrame(frame);
   // 只用于截图核对，不用于试玩
   window.__cx = {

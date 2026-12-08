@@ -10,6 +10,7 @@ import { creatureLayer, createBird, createCat, CAT } from './art/creatures.js';
 import { createCarousel, CAROUSEL_WICK } from './art/carousel.js';
 import { createKindle } from './kindle.js';
 import { makeFrost, FROST_RECT } from './frost.js';
+import { attachExtras } from './extras.js';
 import { createAudio } from './audio.js';
 import { createHaptics } from './haptics.js';
 
@@ -34,7 +35,8 @@ if (!comp) { document.body.textContent = 'WebGL 不可用'; throw new Error('no 
 const kindle = createKindle(comp);
 comp.setLayer(4, makeFrost());
 comp.setFrostRect(FROST_RECT.x, FROST_RECT.y, FROST_RECT.w, FROST_RECT.h);
-const audio = createAudio();
+// 全程响度统一：旅程里窗前的和弦底音压低 8 dB（原来约 -18.7 LUFS，比后面几关的环境声响 25 dB）；?classic 不变
+const audio = createAudio({ drone: window.__noelFlow === 'journey' ? .4 : 1 });
 const haptics = createHaptics();
 const finale = createFinale(stage, audio);
 
@@ -129,6 +131,7 @@ const carousel = createCarousel(critters, audio);
 const bird = createBird(critters, audio);
 const cat = createCat(critters, audio);
 const lanternView = createLantern(over);
+const ext = attachExtras('pro', { over, home: LANTERN_HOME });
 if (DEBUG) window.__dbg = { carousel, lantern, bird, cat };
 const flameViews = createCandleFlames(over, candles);
 const strawViews = createTwinkles(over, straws.map(s => [s.x, s.y, s.A * 1.15]));
@@ -148,6 +151,7 @@ const farView = (() => {
   return { update(a) { g.setAttribute('opacity', a.toFixed(3)); } };
 })();
 let farA = 0, away = null, paused = false, greeted = false;
+const curtain = { on: false, at: 0 }, CURTAIN_HOLD = 11;   // 结尾停多久（秒，从 Merry Christmas 开始写算起）谢幕才开始
 
 // 小东西被点着：一点火声，加一个很轻的拨音，音高沿和弦慢慢往上走
 function ring(vel = 1) { audio.wick(.45 * vel); audio.pluck(noteStep % 7, .7 * vel, .04); noteStep++; }
@@ -166,7 +170,9 @@ function launch(points, { speed = 140, onEnd } = {}) {
 
 function lightCandle(c) {
   c.on = true; touched();
-  audio.wick(1);
+  // 每一根点着都有自己清楚的一声：火咬住烛芯 + 一个毛毡拨音，四根一根比一根高（以前只有很轻的火声，手机喇叭上常听不见，
+  // 只有火星沿金带碰到草编星的那几根才有拨音，听着像有的有、有的没有）
+  audio.wick(1.3); audio.pluck(2 * (candles.filter(k => k.on).length - 1), .95, .03);   // D、A、升F、高D
   // 震动留到下一个触摸事件里发（iOS 只认在用户操作事件里触发的触感）；拖动中通常十几毫秒内就会到
   pendingHaptic = true;
   setTimeout(() => { if (pendingHaptic) { pendingHaptic = false; haptics.kindle(); } }, 80);
@@ -244,7 +250,7 @@ function lightStar() {
   }));
   // 倾泻到底后，还没亮的草编星一颗颗被接上
   later(3, () => straws.filter(s => !s.on).forEach((s, i) => later(i * .35, () => lightStraw(s))));
-  later(4.2, () => { bow.ready = true; idle = 0; });
+  if (phase !== 'pro') later(4.2, () => { bow.ready = true; idle = 0; });
 }
 
 function untie() {
@@ -317,7 +323,7 @@ function beginAway() {
 function updateAway(dt) {
   const a = away; a.t += dt; const t = a.t;
   // 第 1 关在门后停在入场的第一帧，等门完全打开才开演（不和开门同时动）
-  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true, held: theatreHeld }); a.ready = true; }); }
+  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true, held: theatreHeld, ctx: audio.ctx }); a.ready = true; }); }
   if (a.ready && t > 1.3 && !a.req) { a.req = true; doorReq = 'open'; }
 }
 async function doDoors(kind) {
@@ -342,6 +348,7 @@ async function doDoors(kind) {
 }
 let closing = null;
 // 第 5 关结束时调用：两扇门从两边合上，盖住第 5 关；合拢就是开场那扇窗，带回来的光自己点亮整棵树
+window.__win = { lantern, candles, straws, get phase() { return phase; }, get view() { return view; } };   // 只用于核对，不用于试玩
 window.__noelWindow = {
   epilogue({ onCovered } = {}) {
     import('./progress.js').then(m => m.save('epi'));
@@ -384,8 +391,10 @@ function toDesign(e) {
   const r = stage.getBoundingClientRect();
   return [view.x + (e.clientX - r.left) / r.width * view.w, view.y + (e.clientY - r.top) / r.height * view.h];
 }
+// 声音出错不能连带点不动灯（业主用夸克测：开场的灯点不动，那段时间声音一直没启动）
+const unlockSafe = () => { try { audio.unlock(); } catch (err) { window.__noelErr?.('audio.unlock', err); } };
 stage.addEventListener('pointerdown', e => {
-  audio.unlock();
+  unlockSafe();
   const [x, y] = toDesign(e);
   if (finale.active) { finale.pointer(x, y); stage.setPointerCapture(e.pointerId); return; }
   if (opening || bow.untying || away || paused) return;
@@ -419,13 +428,13 @@ stage.addEventListener('pointermove', e => {
   [lantern.tx, lantern.ty] = clampToWindow(x + drag.dx, y + drag.dy + drag.off);
 });
 const end = e => {
-  audio.unlock(); flushHaptic();
+  unlockSafe(); flushHaptic();
   if (finale.active) { finale.release(); return; }
   if (bow.drag && e.pointerId === bow.drag.id) { untie(); return; }   // 点一下也算
   if (drag && e.pointerId === drag.id) drag = null;
 };
 // iOS 只在手指抬起时允许启动声音；按下时排进去的声音会在这里一并响起
-addEventListener('touchend', () => audio.unlock(), { passive: true });
+addEventListener('touchend', () => unlockSafe(), { passive: true });
 stage.addEventListener('pointerup', end);
 stage.addEventListener('pointercancel', end);
 
@@ -442,6 +451,7 @@ function frame(ms) {
   for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= now) { const f = timers[i].fn; timers.splice(i, 1); f(); }
 
   if (paused) return;
+  ext.update(dt, now, { phase });
   // 门已打开：交给终章
   if (finale.active) {
     finale.frame(t);
@@ -449,6 +459,14 @@ function frame(ms) {
       greeted = true;
       const r = stage.getBoundingClientRect();
       import('./art/greeting.js').then(m => m.showGreeting(document.body, { from: [r.left + (195 - view.x) / view.w * r.width, r.top + (240 - view.y) / view.h * r.height] }));
+    }
+    // 谢幕：Merry Christmas 写完、画面安静一会儿，镜头从这一屏往后退——它原来是纸剧场台上的布景
+    if (FLOW && greeted && !curtain.on && document.getElementById('greeting')) {
+      curtain.at = curtain.at || now;
+      if (now - curtain.at > CURTAIN_HOLD) {
+        curtain.on = true; audio.setLevel(.4);
+        import('./curtain/curtain.js').then(m => m.startCurtain({ drop: true, onEnd: () => audio.setLevel(3) })).catch(() => audio.setLevel(3));
+      }
     }
     if (DEBUG) { fpsAcc += dt; fpsN++; if (fpsAcc > .5) { dbg.textContent = `${(fpsN / fpsAcc).toFixed(0)} fps · 终章${finale.formed ? ' · 已成形' : ''} · 声音 ${audio.state}${lastError ? ' · 报错 ' + lastError : ''}`; fpsAcc = 0; fpsN = 0; } }
     return;
@@ -473,7 +491,14 @@ function frame(ms) {
   const hot = lantern.lit > .9;
 
   // 灯笼碰到的东西被点燃
-  if (hot && phase === 'pro' && !away && Math.hypot(FAR.x - lantern.x, FAR.y - (lantern.y - 4)) < 34) beginAway();
+  // 整条旅程的开场：一根一根点蜡烛，全亮以后碰树顶的星——光从星上倾泻下来，门打开进第 1 关
+  if (hot && phase === 'pro' && !away && !star.on) {
+    for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 30) lightCandle(c);
+    straws.forEach(s => { if (!s.on && Math.hypot(s.x - lantern.x, s.y - lantern.y) < 22) lightStraw(s); });   // 草编星：灯笼碰到也能点着（不只靠蜡烛放出去的火星）
+    drops.forEach((d, i) => { if (!d.on && Math.hypot(d.x - lantern.x, d.sy - lantern.y) < 26) lightDrop(d, i); });   // 上方挂着的两颗星坠：开场里也能点
+    if (!carousel.on && Math.hypot(CAROUSEL_WICK.x - lantern.x, CAROUSEL_WICK.y - (lantern.y - 4)) < 26) { carousel.light(); touched(); kindle.paint(CAROUSEL_WICK.x, CAROUSEL_WICK.y - 20, 34, .5); }   // 底部的木马塔：开场里也能点
+    if (candles.every(c => c.on) && Math.hypot(STAR.x - lantern.x, STAR.y + 4 - lantern.y) < 30) { lightStar(); later(3.4, beginAway); }
+  }
   if (hot && phase !== 'pro' && phase !== 'away') {
     for (const c of candles) if (!c.on && Math.hypot(c.x - lantern.x, c.y - c.h - (lantern.y - 4)) < 30) lightCandle(c);
     straws.forEach(s => { if (!s.on && Math.hypot(s.x - lantern.x, s.y - lantern.y) < 22) lightStraw(s); });
@@ -484,7 +509,7 @@ function frame(ms) {
   // 霜：灯笼的热把近处的霜慢慢化开（停得越久化得越大）；蜡烛也会化一小圈
   // 整条旅程里，开场、结尾都不在灯笼周围化霜（不开洞）：霜只在星亮以后整片化开
   if (lantern.lit > .5 && !FLOW) kindle.melt(lantern.x, lantern.y - 4, 62, dt * .55);
-  for (const c of candles) if (c.level > .5 && c.melt < 1) { c.melt = (c.melt || 0) + dt / 3; kindle.melt(c.x, c.y - c.h - 6, 34, dt * .5); }
+  for (const c of candles) if (!FLOW && c.level > .5 && c.melt < 1) { c.melt = (c.melt || 0) + dt / 3; kindle.melt(c.x, c.y - c.h - 6, 34, dt * .5); }
   if (star.on) meltAll = Math.min(1, meltAll + dt / 7);
   if (star.on) star.level = Math.min(1, star.level + dt / 1.4);
   if (bow.untying) bow.u = Math.min(1, bow.u + dt / 1.3);
@@ -522,7 +547,13 @@ function frame(ms) {
   // 提示：闲置一会儿，离灯笼最近的、还没点亮的东西轻轻闪
   if (lantern.on) idle += dt;
   let hint = null, wait = 6;
-  if (phase === 'pro') { if (hot && !away) { hint = [FAR.x, FAR.y - 3]; wait = 2.5; } }
+  if (phase === 'pro') {
+    if (hot && !away && !star.on) {
+      const cand = candles.filter(c => !c.on).map(c => [c.x, c.y - c.h - 3]);
+      if (!cand.length) { cand.push([STAR.x, STAR.y]); wait = 2.5; }
+      let best = Infinity; cand.forEach(p => { const dd = Math.hypot(p[0] - lantern.x, p[1] - lantern.y); if (dd < best) { best = dd; hint = p; } });
+    }
+  }
   else if (bow.ready) { if (!bow.untying) { hint = [195, 58]; wait = 2.5; } }     // 星亮之后：蝴蝶结的结
   else if (hot && idle > (phase === 'epi' ? 2 : 6) && !star.on) {
     const cand = [
@@ -558,7 +589,7 @@ function frame(ms) {
   // 窗外那点暖光：灯笼点着后隐约可见，灯笼越近越清楚
   if (phase === 'pro' || phase === 'away') {
     const d = Math.hypot(FAR.x - lantern.x, FAR.y - lantern.y);
-    const want = away ? 1 : lantern.on ? .28 + .5 * Math.max(0, 1 - d / 160) + .08 * Math.sin(t * 1.7) : 0;
+    const want = away ? 1 : 0;   // 开场的目标改成蜡烛和顶星：远处那点光只在开门时出现
     farA += (want - farA) * Math.min(1, dt * 3);
     farView.update(farA);
   } else if (farA > 0) { farA = Math.max(0, farA - dt); farView.update(farA); }
@@ -599,4 +630,7 @@ if (q.has('autoii') || q.has('autoiii')) {
   }, 300);
 }
 
-layout().then(() => requestAnimationFrame(frame));
+// 整条旅程的开场：窗出来之前（页面还在加载）先把第 1 关搭好，进第 1 关时就不会卡一下
+// 先等加载画面真的画出来、小鹿跑起来（两帧），再开始一样一样搭第 1 关
+const prep = FLOW ? import('./slice/theatre.js').then(m => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => m.prepareTheatre())).catch(e => console.warn('预备第 1 关', e)) : null;
+Promise.all([layout(), prep]).then(() => { import('./loader.js').then(m => m.hideLoader()); requestAnimationFrame(frame); });

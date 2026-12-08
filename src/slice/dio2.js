@@ -44,7 +44,7 @@ const PATTERNS = {
   curls(g, b) { g.lineWidth = .6 * PX; for (let y = b.y0 + 3; y < b.y1; y += 5.5) for (let x = b.x0 + 3 + ((Math.round(y) / 5.5) % 2) * 2.7; x < b.x1; x += 5.5) { g.beginPath(); g.arc((x - b.x0) * PX, (y - b.y0) * PX, 1.5 * PX, 0, Math.PI * 1.5); g.stroke(); } },
   none() {},
 };
-const STYLE = { box: 'flower', bottle: 'scale', crate: 'dots', tin: 'flower', books: 'slits', plank: 'slits', jar: 'curls', drawer: 'dots', base: 'flower', 羊: 'curls', 孩子: 'dots', 冷杉: 'chevron', shelf: 'flower' };
+const STYLE = { box: 'flower', bottle: 'scale', crate: 'dots', tin: 'flower', books: 'slits', plank: 'slits', jar: 'curls', drawer: 'dots', base: 'flower', wand: 'chevron', bauble: 'curls', 羊: 'curls', 孩子: 'dots', 冷杉: 'chevron', shelf: 'flower' };
 
 /** 一块镂空皮影的贴图：皮子（半透明有色）+ 内轮廓的刻缝 + 花纹的洞 */
 function carvedTexture(polys, color, style, { leather = .82, edgeInk = .7, slit = true } = {}) {
@@ -179,17 +179,54 @@ function buildMill() {
   return { group: g, hub };
 }
 
+// ---------- 彩蛋：圣诞老人的雪橇剪影 ----------
+// 不是道具，只是幕上一道影子：灯举到链子最高处停一会儿，雪橇和两头鹿从幕的上半截飞过去。不进挡光的多边形，不影响鹿能走的影子。
+function sleighTexture() {
+  const c = canvasOf(512, 192), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
+  const deer = (x, y, s) => {
+    g.save(); g.translate(x, y); g.scale(s, s);
+    g.beginPath(); g.ellipse(0, 0, 30, 12, -.08, 0, 7); g.fill();                       // 身子
+    g.beginPath(); g.moveTo(18, -6); g.quadraticCurveTo(30, -22, 36, -30); g.lineTo(44, -26); g.quadraticCurveTo(34, -12, 28, 4); g.fill();   // 脖子
+    g.beginPath(); g.ellipse(42, -30, 10, 5.5, .35, 0, 7); g.fill();                    // 头
+    g.lineWidth = 3;
+    g.beginPath(); g.moveTo(38, -34); g.quadraticCurveTo(34, -50, 26, -56); g.moveTo(35, -45); g.lineTo(42, -52); g.moveTo(31, -51); g.lineTo(28, -60); g.stroke();   // 鹿角
+    g.lineWidth = 5;
+    g.beginPath(); g.moveTo(20, 6); g.lineTo(34, 16); g.lineTo(46, 14); g.moveTo(14, 8); g.lineTo(30, 22); g.lineTo(40, 24);      // 前腿往前伸
+    g.moveTo(-20, 6); g.lineTo(-36, 14); g.lineTo(-50, 22); g.moveTo(-14, 8); g.lineTo(-30, 20); g.lineTo(-42, 30); g.stroke();   // 后腿往后蹬
+    g.lineWidth = 4; g.beginPath(); g.moveTo(-28, -4); g.lineTo(-36, -10); g.stroke();   // 尾巴
+    g.restore();
+  };
+  deer(430, 64, 1); deer(318, 84, .95);
+  // 缰绳
+  g.lineWidth = 2; g.beginPath(); g.moveTo(214, 104); g.quadraticCurveTo(270, 104, 300, 88); g.moveTo(330, 84); g.quadraticCurveTo(380, 80, 420, 66); g.stroke();
+  // 雪橇：车身 + 前头卷起来的滑板
+  g.beginPath(); g.moveTo(84, 92); g.lineTo(96, 140); g.lineTo(196, 140); g.quadraticCurveTo(222, 130, 220, 100); g.quadraticCurveTo(210, 92, 200, 104); g.lineTo(188, 112); g.lineTo(100, 112); g.closePath(); g.fill();
+  g.lineWidth = 5; g.beginPath(); g.moveTo(70, 158); g.lineTo(212, 158); g.quadraticCurveTo(246, 156, 240, 136); g.quadraticCurveTo(234, 124, 226, 134); g.stroke();
+  g.lineWidth = 4; g.beginPath(); g.moveTo(110, 140); g.lineTo(104, 158); g.moveTo(184, 140); g.lineTo(190, 158); g.stroke();
+  // 礼物袋
+  g.beginPath(); g.ellipse(106, 84, 26, 30, -.2, 0, 7); g.fill(); g.beginPath(); g.moveTo(96, 58); g.lineTo(104, 44); g.lineTo(118, 50); g.lineTo(112, 60); g.fill();
+  // 圣诞老人：身子、头、往后飘的帽子和绒球
+  g.beginPath(); g.ellipse(160, 92, 24, 22, 0, 0, 7); g.fill();
+  g.beginPath(); g.arc(170, 60, 12, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(160, 54); g.quadraticCurveTo(150, 34, 128, 40); g.lineTo(134, 46); g.quadraticCurveTo(150, 46, 180, 52); g.fill();
+  g.beginPath(); g.arc(126, 42, 6, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(180, 68, 8, 10, .3, 0, 7); g.fill();                       // 胡子
+  g.lineWidth = 5; g.beginPath(); g.moveTo(176, 88); g.lineTo(204, 96); g.stroke();   // 握缰绳的胳膊
+  const t = new THREE.CanvasTexture(c); return t;
+}
+
 // ---------- 幕布 ----------
 function buildScreen() {
   const w = (SCREEN.x1 - SCREEN.x0) * U, h = (SCREEN.y1 - SCREEN.y0) * U;
   const geo = new THREE.PlaneGeometry(w, h);
   const E = Array.from({ length: MAXE }, () => new THREE.Vector4()), O = Array.from({ length: MAXO }, () => new THREE.Vector4()), OB = Array.from({ length: MAXO }, () => new THREE.Vector4()), OC = Array.from({ length: MAXO }, () => new THREE.Color());
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uE: { value: E }, uO: { value: O }, uOB: { value: OB }, uOC: { value: OC }, uNO: { value: 0 }, uTime: { value: 0 }, uHeat: { value: 0 }, uMill: { value: new THREE.Vector2(MILL.x, MILL.y) }, uGoal: { value: new THREE.Vector3() }, ...lampU },
+    uniforms: { uE: { value: E }, uO: { value: O }, uOB: { value: OB }, uOC: { value: OC }, uNO: { value: 0 }, uTime: { value: 0 }, uHeat: { value: 0 }, uMill: { value: new THREE.Vector2(MILL.x, MILL.y) }, uGoal: { value: new THREE.Vector3() }, uSl: { value: sleighTexture() }, uSlR: { value: new THREE.Vector4(-999, 0, 96, 36) }, uSlA: { value: 0 }, ...lampU },
     vertexShader: `varying vec2 vD; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vD = vec2(w.x * 165.0 + 195.0, 470.0 - w.y * 165.0); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
       uniform vec4 uE[${MAXE}]; uniform vec4 uO[${MAXO}]; uniform vec4 uOB[${MAXO}]; uniform vec3 uOC[${MAXO}]; uniform int uNO;
-      uniform vec2 uLamp, uMill; uniform vec3 uGoal; uniform float uLit, uDim, uTime, uHeat; varying vec2 vD;
+      uniform vec2 uLamp, uMill; uniform vec3 uGoal; uniform sampler2D uSl; uniform vec4 uSlR; uniform float uSlA; uniform float uLit, uDim, uTime, uHeat; varying vec2 vD;
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
       bool segHit(vec2 p, vec2 q, vec2 a, vec2 b){
@@ -220,6 +257,9 @@ function buildScreen() {
           }
           if (hit && !inside) tr *= uOC[o] * .42 + .01;
         }
+        // 雪橇的剪影（彩蛋）
+        vec2 su = (p - uSlR.xy) / uSlR.zw;
+        if (uSlA > 0.0 && su.x > 0.0 && su.x < 1.0 && su.y > 0.0 && su.y < 1.0) tr *= 1.0 - .88 * uSlA * texture2D(uSl, vec2(su.x, 1.0 - su.y)).a;
         // 幕布：粗布的经纬 + 一点油渍的深浅
         float weave = .9 + .06 * sin(p.x * 2.6) * sin(p.y * 2.6) + .05 * (n2(p * .9) - .5);
         float stain = .93 + .14 * n2(p * .02 + 3.0);
@@ -299,6 +339,7 @@ export function buildDio2() {
   const spill = new THREE.PointLight(0xffb070, 2, 6, 1.6); spill.position.set(0, 0, .6); group.add(spill);
   const amb = new THREE.AmbientLight(0x261c22, .6); group.add(amb);
   let props = [], stageI = -1, offset = 0;
+  const sl = { hold: 0, t: -1, cool: 0 };   // 雪橇彩蛋：灯在最高处停了多久、飞到哪了、冷却
   const shelfPoly = [[8, 620], [382, 620], [382, 640], [8, 640]];
 
   function setStage(def, i) {
@@ -333,6 +374,15 @@ export function buildDio2() {
     lampU.uLamp.value.set(lg.L.x, lg.L.y); lampU.uLit.value = lit; lampU.uDim.value = dim;
     SU.uTime.value = t; SU.uHeat.value = Math.min(1, S.heat / 1.1) * (S.near ? 1 : .6);
     feed(lg.occluders());
+    // 雪橇彩蛋：灯举到链子最高处停 0.6 秒，雪橇从左往右、往上斜着飞过幕的上半截（约 6 秒）；飞完 15 秒内不再来
+    sl.cool -= dt;
+    sl.hold = lg.L.y < 100 && dim > .9 && lit > .5 && !finale ? sl.hold + dt : 0;
+    if (sl.t < 0 && sl.hold > .6 && sl.cool <= 0) sl.t = 0;
+    if (sl.t >= 0) {
+      sl.t += dt / 6; const k = sl.t;
+      SU.uSlR.value.set(-150 + 690 * k, 190 - 100 * k + 6 * Math.sin(k * 14), 140, 52.5); SU.uSlA.value = dim;
+      if (k >= 1) { sl.t = -1; sl.cool = 15; SU.uSlA.value = 0; }
+    }
     set.position.y = -offset * U;
     // 转盘
     figs.forEach((m, i) => { m.visible = !!S.def.carousel && i === S.fig; });

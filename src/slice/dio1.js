@@ -282,30 +282,121 @@ function buildWall() {
 }
 
 // ---------- 窗外的夜景幕 ----------
+// 窗格（竖格在 x=195、横格在 y≈275）把夜景分成四块：村子分在竖格两边，谁也不被窗格挡住；
+// 每座房子都立在雪地的线上（同一个 groundY），屋顶压着厚雪、檐口挂着雪，窗里亮着暖光，烟囱冒一缕烟。
 function buildSky() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const groundY = x => 349 - 7 * (x - 60) / 270 + 2.4 * Math.sin((x - 60) / 37);
   return card({
-    x0: 60, y0: 110, x1: 330, y1: 440, px: 3, margin: 0, gold: false, grainA: .35, draw: g => {
-      g.fillStyle = lin(g, 0, 110, 0, 440, [[0, '#0b1730'], [.6, '#1d3356'], [1, '#33507a']]); g.fillRect(60, 110, 270, 330);
-      for (let i = 0; i < 70; i++) { const x = 60 + Math.random() * 270, y = 112 + Math.random() * 190, r = Math.random() < .15 ? 1.1 : .5; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = `rgba(255,246,214,${.5 + Math.random() * .5})`; g.fill(); }
-      // 月亮和一圈印刷的光晕
+    x0: 60, y0: 110, x1: 330, y1: 440, px: 5, margin: 0, gold: false, grainA: .3, mottleA: .35, draw: g => {
+      // 夜空：上深下浅，靠近地平线泛一点雪地反上来的青
+      g.fillStyle = lin(g, 0, 110, 0, 440, [[0, '#070f22'], [.42, '#13264a'], [.68, '#24406a'], [1, '#3d5c88']]); g.fillRect(60, 110, 270, 330);
+      // 印刷的网点：很淡的一层，近看才看得出是纸上印的
+      g.fillStyle = 'rgba(160,190,240,.028)';
+      for (let y = 112; y < 330; y += 2.2) for (let x = 60 + (y * 7 % 2.2); x < 330; x += 2.2) { const k = (y - 110) / 220; g.beginPath(); g.arc(x, y, .35 + .4 * k, 0, 7); g.fill(); }
+      // 星：大多是细点，几颗亮的带十字星芒
+      for (let i = 0; i < 110; i++) {
+        const x = 60 + rnd() * 270, y = 112 + rnd() * rnd() * 200, big = rnd() < .08, r = big ? .9 : .25 + rnd() * .45;
+        g.fillStyle = `rgba(255,246,220,${.45 + rnd() * .5})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+        if (big) { g.strokeStyle = 'rgba(255,246,220,.55)'; g.lineWidth = .3; g.beginPath(); g.moveTo(x - 3.2, y); g.lineTo(x + 3.2, y); g.moveTo(x, y - 3.2); g.lineTo(x, y + 3.2); g.stroke(); }
+      }
+      // 月亮：一圈圈印刷的光晕，月面有浅浅的环形山
       const mx = 252, my = 196;
-      for (let k = 5; k > 0; k--) { g.beginPath(); g.arc(mx, my, 14 + k * 6, 0, 7); g.fillStyle = `rgba(200,220,255,${.035 * (6 - k)})`; g.fill(); }
-      g.beginPath(); g.arc(mx, my, 14, 0, 7); g.fillStyle = lin(g, mx - 14, my - 14, mx + 14, my + 14, [[0, '#fffbe6'], [1, '#e4dcb8']]); g.fill(); g.strokeStyle = 'rgba(120,110,80,.5)'; g.lineWidth = .4; g.stroke();
-      [[-4, -3, 3], [5, 4, 2.2], [-2, 6, 1.5]].forEach(([a, b, r]) => { g.beginPath(); g.arc(mx + a, my + b, r, 0, 7); g.fillStyle = 'rgba(170,160,120,.35)'; g.fill(); });
-      // 远山、雪原、小村子（亮着窗）
-      g.beginPath(); g.moveTo(60, 330); g.bezierCurveTo(120, 300, 160, 318, 200, 306); g.bezierCurveTo(250, 290, 290, 316, 330, 300); g.lineTo(330, 440); g.lineTo(60, 440); g.closePath(); g.fillStyle = '#3c5578'; g.fill();
-      g.beginPath(); g.moveTo(60, 352); g.bezierCurveTo(140, 336, 220, 360, 330, 340); g.lineTo(330, 440); g.lineTo(60, 440); g.closePath(); g.fillStyle = lin(g, 0, 340, 0, 440, [[0, '#cfdcec'], [1, '#8ea6c4']]); g.fill();
-      [[110, 346, 1], [128, 344, .8], [150, 348, 1.2], [284, 338, 1.1], [300, 340, .8]].forEach(([x, y, s]) => { P(g, [[x, y - 22 * s], [x + 7 * s, y], [x - 7 * s, y]]); g.fillStyle = '#1f3a3a'; g.fill(); P(g, [[x, y - 22 * s], [x + 3 * s, y - 14 * s], [x - 3 * s, y - 14 * s]]); g.fillStyle = 'rgba(230,240,250,.8)'; g.fill(); });
-      [[176, 346, 14, 10], [196, 344, 18, 12], [220, 347, 12, 9]].forEach(([x, y, w, h]) => {
-        P(g, [[x - w / 2, y], [x - w / 2, y - h], [x, y - h - 7], [x + w / 2, y - h], [x + w / 2, y]]); g.fillStyle = '#2c3346'; g.fill();
-        P(g, [[x - w / 2 - 1, y - h], [x, y - h - 8], [x + w / 2 + 1, y - h]], false); g.strokeStyle = '#e6eef8'; g.lineWidth = 1.4; g.stroke();
-        g.fillStyle = '#f2b25a'; g.fillRect(x - 2, y - h + 3, 3, 3);
+      for (let k = 6; k > 0; k--) { g.beginPath(); g.arc(mx, my, 14 + k * 5.5, 0, 7); g.fillStyle = `rgba(200,220,255,${.028 * (7 - k)})`; g.fill(); }
+      g.beginPath(); g.arc(mx, my, 14, 0, 7); g.fillStyle = (() => { const r = g.createRadialGradient(mx - 4, my - 5, 2, mx, my, 15); r.addColorStop(0, '#fffdf0'); r.addColorStop(.7, '#f1ead0'); r.addColorStop(1, '#d9cfa8'); return r; })(); g.fill();
+      g.strokeStyle = 'rgba(140,128,90,.55)'; g.lineWidth = .35; g.stroke();
+      [[-5, -3, 3.2, .3], [5, 4, 2.4, .28], [-1, 7, 1.6, .22], [6, -6, 1.3, .2], [-7, 5, 1.1, .18]].forEach(([a, b, r, al]) => {
+        g.beginPath(); g.arc(mx + a, my + b, r, 0, 7); g.fillStyle = `rgba(170,158,118,${al})`; g.fill();
+        g.beginPath(); g.arc(mx + a + .3, my + b + .3, r, Math.PI * 1.1, Math.PI * 1.9); g.strokeStyle = `rgba(255,255,245,${al + .2})`; g.lineWidth = .3; g.stroke();
       });
-      P(g, [[196, 332], [199, 316], [202, 332]]); g.fillStyle = '#2c3346'; g.fill();
+      // 远山：两层，山脊上一条被月光照亮的雪边
+      const ridge = (pts, fill, edge) => {
+        g.beginPath(); g.moveTo(60, 440); pts.forEach(([x, y], i) => i ? g.bezierCurveTo(...x, ...y) : g.lineTo(x, y)); g.lineTo(330, 440); g.closePath(); g.fillStyle = fill; g.fill();
+        g.beginPath(); pts.forEach(([x, y], i) => i ? g.bezierCurveTo(...x, ...y) : g.moveTo(x, y)); g.strokeStyle = edge; g.lineWidth = .5; g.stroke();
+      };
+      ridge([[60, 318], [[90, 300, 120, 296], [150, 308, 150, 308]], [[178, 318, 208, 290], [240, 298, 240, 298]], [[270, 304, 300, 286], [330, 300, 330, 300]]], lin(g, 0, 286, 0, 340, [[0, '#33507a'], [1, '#2a4268']]), 'rgba(200,220,245,.16)');
+      ridge([[60, 334], [[110, 318, 150, 330], [195, 322, 195, 322]], [[240, 314, 280, 330], [330, 318, 330, 318]]], lin(g, 0, 314, 0, 350, [[0, '#4a6890'], [1, '#3a5680']]), 'rgba(220,232,250,.2)');
+      // 山脚一排很远的小树（剪影）
+      g.fillStyle = '#28406a';
+      for (let x = 62; x < 330; x += 3.4 + rnd() * 3) { const y = groundY(x) - 2, h = 5 + rnd() * 6; P(g, [[x, y - h], [x + h * .32, y], [x - h * .32, y]]); g.fill(); }
+      // 雪原
+      g.beginPath(); g.moveTo(60, groundY(60)); for (let x = 60; x <= 330; x += 3) g.lineTo(x, groundY(x)); g.lineTo(330, 440); g.lineTo(60, 440); g.closePath();
+      g.fillStyle = lin(g, 0, 338, 0, 440, [[0, '#e4ecf6'], [.35, '#c4d4e8'], [1, '#8ea6c6']]); g.fill();
+      // 雪地上淡淡的起伏阴影和一条小路
+      for (let k = 0; k < 6; k++) { const x = 70 + k * 46 + rnd() * 20, y = groundY(x) + 14 + rnd() * 50; g.beginPath(); g.ellipse(x, y, 26 + rnd() * 20, 3 + rnd() * 2, 0, 0, 7); g.fillStyle = 'rgba(120,150,190,.18)'; g.fill(); }
+      g.beginPath(); g.moveTo(150, groundY(150) + 2); g.bezierCurveTo(160, 380, 120, 400, 140, 440); g.lineTo(158, 440); g.bezierCurveTo(140, 400, 172, 380, 158, groundY(158) + 2); g.closePath(); g.fillStyle = 'rgba(150,175,205,.35)'; g.fill();
+
+      // 冷杉：三层枝，每层托着雪
+      const fir = (x, s) => {
+        const y = groundY(x) + 1;
+        g.fillStyle = '#3a2a22'; g.fillRect(x - .8 * s, y - 3 * s, 1.6 * s, 3 * s);
+        [[0, 9, 7.5], [-6, 7.5, 6], [-11.5, 6, 4.4]].forEach(([dy, w, h], i) => {
+          const by = y - 3 * s + dy * s, ty = by - (h + 4) * s;
+          g.beginPath(); g.moveTo(x, ty); g.quadraticCurveTo(x + w * .45 * s, by - h * .4 * s, x + w * s, by); g.quadraticCurveTo(x, by + 1.6 * s, x - w * s, by); g.quadraticCurveTo(x - w * .45 * s, by - h * .4 * s, x, ty); g.closePath();
+          g.fillStyle = i % 2 ? '#1c3a38' : '#22443f'; g.fill();
+          g.beginPath(); g.moveTo(x - w * .78 * s, by - .3 * s); g.quadraticCurveTo(x - w * .3 * s, by - 2.2 * s, x, by - 2.6 * s); g.quadraticCurveTo(x + w * .4 * s, by - 2.2 * s, x + w * .8 * s, by - .4 * s); g.quadraticCurveTo(x, by + .4 * s, x - w * .78 * s, by - .3 * s);
+          g.fillStyle = 'rgba(236,243,250,.92)'; g.fill();
+        });
+        g.beginPath(); g.arc(x, y - (3 + 11.5 + 4.4 + 4) * s + .6 * s, .9 * s, 0, 7); g.fillStyle = 'rgba(240,246,252,.95)'; g.fill();
+        g.beginPath(); g.ellipse(x, y + .5, 9.5 * s, 1.6 * s, 0, 0, 7); g.fillStyle = 'rgba(110,140,180,.3)'; g.fill();   // 脚下的影子
+      };
+      // 房子：墙、厚雪屋顶（檐口挂着雪）、烟囱和一缕烟、亮着的窗（有窗格）、门
+      const house = (x, w, h, { roof = 8, door = true, smoke = true, wall = '#4c4560' } = {}) => {
+        const y = groundY(x) + 1.2, L = x - w / 2, R = x + w / 2, top = y - h;
+        g.fillStyle = wall; g.fillRect(L, top, w, h);
+        g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(R - w * .28, top, w * .28, h);           // 背月的一面
+        // 屋顶：深色瓦，上面一层厚雪，檐口一排小冰挂
+        P(g, [[L - 2, top + .5], [x, top - roof], [R + 2, top + .5]]); g.fillStyle = '#3c2a2a'; g.fill();
+        g.beginPath(); g.moveTo(L - 2.6, top + .8); g.lineTo(x, top - roof - .9); g.lineTo(R + 2.6, top + .8);
+        for (let k = 0; k <= 6; k++) { const xx = R + 3 - (w + 6) * k / 6; g.quadraticCurveTo(xx + (w + 6) / 12, top + .6 + (k % 2 ? 1.5 : .8), xx, top + .8); }
+        g.closePath(); g.fillStyle = lin(g, L, top - roof, R, top, [[0, '#ffffff'], [1, '#d4e0ee']]); g.fill();
+        // 屋顶下沿露出一条瓦的厚度；檐口几根细冰挂
+        g.strokeStyle = '#2e2224'; g.lineWidth = .6; g.beginPath(); g.moveTo(L - 2, top + 1.3); g.lineTo(R + 2, top + 1.3); g.stroke();
+        g.strokeStyle = 'rgba(225,238,250,.8)'; g.lineWidth = .3;
+        for (let xx = L + 1.5; xx < R - 1; xx += 3.1) { g.beginPath(); g.moveTo(xx, top + 1.6); g.lineTo(xx, top + 2.3 + (xx * 13 % 1.2)); g.stroke(); }
+        // 烟囱 + 烟
+        const cx = x + w * .22;
+        g.fillStyle = '#4a3a3e'; g.fillRect(cx - 1.4, top - roof * .9, 2.8, roof * .7);
+        g.fillStyle = '#eef3f8'; g.fillRect(cx - 1.8, top - roof * .95, 3.6, 1.1);
+        if (smoke) { // 一缕烟：越往上越淡、越散，被风带向右边
+          for (let k = 0; k < 9; k++) { const u = k / 8, sx = cx + Math.sin(u * 3.2) * 1.6 + u * 5, sy = top - roof - 1 - u * 15; g.beginPath(); g.arc(sx, sy, .7 + u * 1.8, 0, 7); g.fillStyle = `rgba(205,215,235,${.16 * (1 - u)})`; g.fill(); } }
+        // 窗：暖光，十字窗格，下沿积一点雪
+        const win = (wx, wy, ww, wh) => {
+          g.fillStyle = 'rgba(255,190,100,.22)'; g.beginPath(); g.ellipse(wx + ww / 2, wy + wh / 2, ww * 1.6, wh * 1.5, 0, 0, 7); g.fill();
+          g.fillStyle = lin(g, 0, wy, 0, wy + wh, [[0, '#ffd88a'], [1, '#f0a548']]); g.fillRect(wx, wy, ww, wh);
+          g.strokeStyle = '#3a2a22'; g.lineWidth = .45; g.strokeRect(wx, wy, ww, wh); g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.moveTo(wx, wy + wh / 2); g.lineTo(wx + ww, wy + wh / 2); g.stroke();
+          g.fillStyle = '#eef3f8'; g.fillRect(wx - .5, wy + wh, ww + 1, .9);
+        };
+        if (door) { win(L + w * .16, top + h * .28, w * .22, h * .3); g.fillStyle = '#2a1e1e'; g.fillRect(x + w * .1, y - h * .5, w * .2, h * .5); g.fillStyle = '#e8b060'; g.fillRect(x + w * .26, y - h * .26, .6, .6); }
+        else win(x - w * .14, top + h * .3, w * .28, h * .34);
+        // 墙根的雪堆
+        g.beginPath(); g.ellipse(x, y - .4, w * .62, 2.2, 0, Math.PI, 0); g.fillStyle = '#e6eef7'; g.fill();
+      };
+      // 小教堂：钟楼和尖顶长在教堂身上
+      const chapel = x => {
+        const y = groundY(x) + 1.2, w = 16, h = 11, top = y - h;
+        const tx = x - w / 2 - 2, tw = 6.4, tt = top - 10;
+        g.fillStyle = '#4e4a64'; g.fillRect(tx, tt, tw, y - tt);   // 钟楼在教堂左端，先画，教堂的屋顶搭在它身上
+        house(x + 2, w, h, { roof: 8, door: false, smoke: false, wall: '#4a4660' });
+        g.fillStyle = '#4e4a64'; g.fillRect(tx, tt, tw, top - tt + 1.4);
+        g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(tx + tw * .65, tt, tw * .35, top - tt + 1.4);
+        g.fillStyle = '#2a1e1e'; g.beginPath(); g.arc(tx + tw / 2, y - 4.2, 1.6, Math.PI, 0); g.lineTo(tx + tw / 2 + 1.6, y); g.lineTo(tx + tw / 2 - 1.6, y); g.closePath(); g.fill();   // 钟楼下的门
+        P(g, [[tx - .6, tt + .4], [tx + tw / 2, tt - 11], [tx + tw + .6, tt + .4]]); g.fillStyle = '#3c2a2a'; g.fill();
+        P(g, [[tx - .9, tt + .6], [tx + tw / 2, tt - 11.6], [tx + tw / 2 + 1.2, tt - 7], [tx + .6, tt + .9]]); g.fillStyle = '#f2f6fb'; g.fill();
+        g.strokeStyle = '#c9a04a'; g.lineWidth = .5; g.beginPath(); g.moveTo(tx + tw / 2, tt - 11.4); g.lineTo(tx + tw / 2, tt - 15); g.moveTo(tx + tw / 2 - 1.3, tt - 13.6); g.lineTo(tx + tw / 2 + 1.3, tt - 13.6); g.stroke();
+        g.fillStyle = '#ffd88a'; g.beginPath(); g.arc(tx + tw / 2, tt + 4, 1.3, Math.PI, 0); g.lineTo(tx + tw / 2 + 1.3, tt + 6.4); g.lineTo(tx + tw / 2 - 1.3, tt + 6.4); g.closePath(); g.fill();
+      };
+      // 竖格左边：树林边上的两户；右边：小教堂和一户，最右是树
+      fir(112, 1); fir(127, .75);
+      house(150, 15, 10, { roof: 7.5 }); house(172, 12, 8, { roof: 6.5, door: false, wall: '#40384a' });
+      fir(187, .6);
+      house(211, 13, 9, { roof: 7, door: false, wall: '#3c3650' });
+      chapel(236);
+      fir(259, .85); fir(273, 1.05); fir(288, .75);
       // 窗角的霜（画在夜景上，透过窗格看见）
       g.fillStyle = 'rgba(230,240,255,.5)';
       [[WIN.x0, WIN.y1], [WIN.x1, WIN.y1], [WIN.x0, WIN.y0], [WIN.x1, WIN.y0]].forEach(([cx, cy]) => {
-        for (let k = 0; k < 40; k++) { const a = Math.random() * Math.PI * 2, r = Math.random() ** 2 * 30; g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, .6 + Math.random(), 0, 7); g.fill(); }
+        for (let k = 0; k < 50; k++) { const a = rnd() * Math.PI * 2, r = rnd() ** 2 * 30; g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, .4 + rnd() * .9, 0, 7); g.fill(); }
       });
     },
   });
@@ -343,6 +434,38 @@ function buildSconce() {
       P(g, [[333.5, 297], [342.5, 297], [342, 272], [334, 272]]); inkFill(g, lin(g, 333, 0, 343, 0, [[0, '#e9dfc4'], [.4, '#fffaf0'], [1, '#c9bc9a']]), INK, .5);
       g.beginPath(); g.moveTo(334, 274); g.quadraticCurveTo(336, 280, 335, 284); g.strokeStyle = 'rgba(200,190,160,.9)'; g.lineWidth = .8; g.stroke();
       g.beginPath(); g.moveTo(338, 272); g.lineTo(338.4, 267.5); g.strokeStyle = INK; g.lineWidth = .6; g.stroke();
+    },
+  });
+}
+// ---------- 窗台下挂着的一只圣诞袜，袜口里插着一根拐杖糖——不点破的小彩蛋 ----------
+function buildStocking() {
+  return card({
+    x0: 236, y0: 400, x1: 290, y1: 500, px: 5, draw: g => {
+      // 小铜钩 + 两根挂绳
+      g.beginPath(); g.arc(268, 404, 2.2, Math.PI, 0); g.strokeStyle = '#5c3c10'; g.lineWidth = 1.6; g.stroke(); g.strokeStyle = '#e2b95c'; g.lineWidth = .9; g.stroke();
+      g.beginPath(); g.moveTo(266.2, 404); g.lineTo(260, 424); g.moveTo(270, 404); g.lineTo(278, 424); g.strokeStyle = '#8a6420'; g.lineWidth = .5; g.stroke();
+      // 拐杖糖：先画，袜口压在它上面；弯钩朝左露在袜口外，红白斜纹
+      const cane = () => { g.beginPath(); g.moveTo(266, 446); g.lineTo(266, 419); g.arc(260.5, 419, 5.5, 0, Math.PI, true); g.lineTo(255, 423); };
+      cane(); g.strokeStyle = INK; g.lineWidth = 4.6; g.stroke(); g.strokeStyle = '#f6efe0'; g.lineWidth = 3.5; g.stroke();
+      const band = (x, y, a) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#c8262a'; g.fillRect(-1.75, -.7, 3.5, 1.4); g.restore(); };
+      for (let y = 444; y > 419; y -= 4.2) band(266, y, -.5);
+      for (let a = .25; a < Math.PI; a += .55) band(260.5 + Math.cos(a) * 5.5, 419 - Math.sin(a) * 5.5, -a + Math.PI / 2 - .5);
+      band(255, 421.8, -.5);
+      g.beginPath(); g.arc(260.5, 419, 5.5, -.2, -Math.PI + .3, true); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = .6; g.stroke();
+      // 圣诞袜：袜身红、脚跟脚尖墨绿，金线缝边，白绒袜口
+      g.save(); g.translate(0, 12);
+      const sock = () => { g.beginPath(); g.moveTo(258, 420); g.lineTo(280, 420); g.lineTo(281, 452); g.bezierCurveTo(282, 466, 274, 474, 262, 475); g.bezierCurveTo(248, 476, 240, 471, 241, 464); g.bezierCurveTo(242, 457, 251, 456, 259, 454); g.closePath(); };
+      sock(); inkFill(g, lin(g, 240, 0, 282, 0, [[0, '#7c1418'], [.45, '#c8323a'], [1, '#86161c']]), INK, .7);
+      hatch(g, sock, [240, 420, 282, 476], { gap: 1.3, angle: -.7, lw: .25, color: 'rgba(60,8,10,.45)' });
+      g.save(); sock(); g.clip();
+      g.beginPath(); g.moveTo(281, 448); g.bezierCurveTo(286, 470, 268, 478, 266, 470); g.bezierCurveTo(272, 466, 276, 458, 281, 448); g.fillStyle = '#2f5a36'; g.fill();
+      g.beginPath(); g.ellipse(244, 467, 7, 9, .3, 0, 7); g.fillStyle = '#2f5a36'; g.fill();
+      g.restore();
+      g.setLineDash([1.1, 1]); g.beginPath(); g.moveTo(259.5, 423); g.lineTo(260.5, 455); g.bezierCurveTo(252, 457, 244, 459, 243.5, 464); g.strokeStyle = '#e2b95c'; g.lineWidth = .45; g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(256, 410); g.lineTo(282, 410); g.lineTo(282.5, 421); g.lineTo(255.5, 421); g.closePath(); inkFill(g, lin(g, 0, 410, 0, 421, [[0, '#fbf5e6'], [1, '#d9cfb6']]), INK, .6);
+      for (let k = 0; k < 22; k++) { const x = 256.5 + k * 1.2, y = 410.5 + (k % 3) * 3.4; g.beginPath(); g.arc(x, y, .7, 0, 7); g.fillStyle = 'rgba(160,150,128,.45)'; g.fill(); }
+      holly(g, 276, 414, .38, .2);
+      g.restore();
     },
   });
 }
@@ -639,6 +762,7 @@ export function buildDio1() {
     });
   }
   const sconce = placeFlat(buildSconce(), Z.deco); group.add(sconce);
+  const stocking = placeFlat(buildStocking(), Z.deco); group.add(stocking);
   const stool = placeFlat(buildStool(), Z.stool); group.add(stool);
   const floor = buildFloor(); group.add(floor);
   // 台口两侧、顶上的黑：挡住台子以外

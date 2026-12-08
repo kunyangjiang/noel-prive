@@ -1,4 +1,4 @@
-// 顶部的小按钮：常规的线条图标，放在半透明深色圆底上（红幕、夜空上都看得清）
+// 顶部的小按钮：只有线条图标，没有圆底和外圈（试玩反馈）；图标带一圈很淡的暗影，亮的背景上也看得清。点按范围仍是 40×40
 export const ICON_INK = '#f4ecdc', ICON_GOLD = '#ffd98a';
 const svgUrl = (paths, c) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='${c}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>${paths}</svg>`)}")`;
 export const ICONS = {
@@ -16,4 +16,4 @@ export function onTap(el, fn) {
   el.addEventListener('pointercancel', () => { down = null; });
   el.addEventListener('click', e => { e.stopPropagation(); fire(e); });
 }
-export const ICON_BTN = `width:40px;height:40px;border-radius:50%;background-color:rgba(10,12,18,.55);background-position:center;background-repeat:no-repeat;background-size:22px;box-shadow:0 0 0 1px rgba(244,236,220,.22),0 1px 6px rgba(0,0,0,.35)`;
+export const ICON_BTN = `width:40px;height:40px;background-color:transparent;background-position:center;background-repeat:no-repeat;background-size:24px;filter:drop-shadow(0 0 2px rgba(0,0,0,.75)) drop-shadow(0 1px 4px rgba(0,0,0,.45))`;

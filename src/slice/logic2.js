@@ -5,7 +5,7 @@
 // 多边形就是画面上皮影的轮廓：判定和画面用的是同一组形状。
 import { clamp, approach } from './geom.js';
 
-export const SHELF = 620, L_MAXY = 400, L_MINY = 70, HOP = 10, LX0 = 10, LX1 = 380;
+export const LAMP_R = 12, SHELF = 620, L_MAXY = 400, L_MINY = 70, HOP = 10, LX0 = 10, LX1 = 380;
 export const MILL = { x: 155, y: 462, r: 78 };
 const rect = (x0, y0, x1, y1) => [[x0, y1], [x0, y0], [x1, y0], [x1, y1]];
 
@@ -24,34 +24,42 @@ function ring(cx, cy, r0, r1, n = 12) {
 export const FIG = [
   { name: '羊', color: '#efe2c4', parts: [[[141, 600], [141, 588], [137, 582], [139, 574], [145, 568], [153, 565], [161, 566], [167, 569], [169, 564], [174, 563], [177, 567], [175, 574], [170, 578], [170, 600], [165, 600], [165, 590], [146, 590], [146, 600]]] },
   { name: '孩子', color: '#d9583c', parts: [[[151, 600], [151, 575], [149, 575], [149, 560], [151, 553], [150, 548], [152, 544], [156, 544], [158, 548], [157, 553], [159, 560], [159, 575], [157, 575], [157, 600]], ring(171, 548, 14, 18)] },
-  { name: '冷杉', color: '#3f8a5a', parts: [[[138, 600], [150, 566], [143, 566], [152, 532], [147, 532], [155, 480], [163, 532], [158, 532], [167, 566], [160, 566], [172, 600]]] },
+  { name: '冷杉', color: '#3f8a5a', parts: [[[138, 600], [150, 566], [143, 566], [152, 532], [147, 532], [155, 470], [163, 532], [158, 532], [167, 566], [160, 566], [172, 600]]] },
   { name: '空', color: '#000', parts: [] },
 ];
 
+export const S2 = globalThis.__S2 || { TT: 475, B0: 170, B1: 260, BT: 565, BX: 322, BY: 462, BR: 20 };
+const ball = (cx, cy, r, n = 16) => Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * 6.2832) * r, cy + Math.sin(i / n * 6.2832) * r]);
+export const STAR = { x: 205, y: 350, r: 20 };
+function star(cx, cy, r0, r1) { const o = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? r1 : r0; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return o; }
 export function stageDef(i) {
+  // 第 1 段「小东西，大影子」：台上只有一只矮盒子和一根细杆，杆顶一颗小星星。灯放得再低，盒子的影子也遮不住整只鹿；
+  // 把灯贴到星星正上方，星星的影子放大好几倍，盖满整段路（影子大小看离灯多远，不看东西多大）
   if (i === 0) return {
     start: 45, goal: 340, lamp: [220, 160], globe: [356, SHELF],
     props: [
       prop('box', '#d08a3a', [[[20, 620], [20, 556], [17, 556], [17, 549], [73, 549], [73, 556], [70, 556], [70, 620]]], [20, 70]),
-      prop('bottle', '#3d8f9a', [[[100, 620], [100, 528], [104, 520], [106, 512], [106, 463], [104, 463], [104, 456], [114, 456], [114, 463], [112, 463], [112, 512], [114, 520], [116, 528], [116, 620]]], [100, 116]),
+      prop('wand', '#d9b24a', [rect(STAR.x - 1.5, STAR.y + 12, STAR.x + 1.5, 620), star(STAR.x, STAR.y, STAR.r, STAR.r * .45)], null),
     ],
   };
+  // 第 2 段「两招接力」：灯在左边低处，罐子和桥的长影子把鹿送到桥下；桥后面那段路只有一根细杆上的小挂球——
+  // 把灯贴到挂球上方，它的影子放大，从桥下一直接到终点。只用一招都过不去
   if (i === 1) return {
-    start: 40, goal: 310, lamp: [200, 140], globe: [322, 510],
+    start: 40, goal: 340, lamp: [200, 140], globe: [356, SHELF],
     props: [
       prop('crate', '#c9783a', [rect(20, 560, 60, 620)], [20, 60]),
-      prop('tin', '#3b72a8', [[[86, 620], [86, 516], [90, 510], [98, 510], [102, 516], [102, 620]]], [86, 102]),
-      prop('books', '#b8463a', [rect(186, 605, 192, 620)], [186, 192]),
-      prop('books', '#b8463a', [rect(258, 605, 264, 620)], [258, 264]),
-      prop('plank', '#d4a33c', [rect(186, 600, 264, 605)], null),
-      prop('jar', '#8a4f9a', [[[312, 620], [312, 524], [316, 516], [314, 516], [314, 510], [330, 510], [330, 516], [328, 516], [332, 524], [332, 620]]], [312, 332]),
+      prop('tin', '#3b72a8', [[[64, 620], [64, S2.TT + 6], [68, S2.TT], [76, S2.TT], [80, S2.TT + 6], [80, 620]]], [64, 80]),
+      prop('books', '#b8463a', [rect(S2.B0, S2.BT, S2.B0 + 12, 620)], [S2.B0, S2.B0 + 12]),          // 两摞书搭的桥：桥下站得下整只鹿
+      prop('books', '#b8463a', [rect(S2.B1 - 12, S2.BT, S2.B1, 620)], [S2.B1 - 12, S2.B1]),
+      prop('plank', '#d4a33c', [rect(S2.B0 - 2, S2.BT - 7, S2.B1 + 2, S2.BT)], null),
+      prop('bauble', '#8a4f9a', [rect(S2.BX - 1.5, S2.BY + S2.BR, S2.BX + 1.5, 620), ball(S2.BX, S2.BY, S2.BR), rect(S2.BX - 3.5, S2.BY - S2.BR - 4, S2.BX + 3.5, S2.BY - S2.BR + 1)], null),
     ],
   };
   return {
     start: 40, goal: 345, lamp: [300, 150], globe: [360, SHELF], carousel: true,
     props: [
       prop('crate', '#c9783a', [rect(20, 560, 60, 620)], [20, 60]),
-      prop('drawer', '#a8673a', [rect(78, 590, 122, 620)], [78, 122]),
+      prop('drawer', '#a8673a', [rect(64, 540, 124, 620)], [64, 124]),   // 小柜子：鹿等转盘转的时候整只躲得下
       prop('base', '#c99a3c', [[[125, 620], [125, 604], [129, 600], [181, 600], [185, 604], [185, 620]]], [125, 185]),
     ],
   };
@@ -99,10 +107,16 @@ export function createLogic2({ log, fx = {} }) {
     return o;
   }
 
+  // 整只鹿（从脚底到头，HEAD 高）都在影子里才算"在影子里"：判定和画面上看到的一致，不会出现鹿半身在光里还在走。
+  // 道具的高矮和位置是照这个判定摆的（三段都模拟过：原来的解法都走得通，而且不用跳）
+  const HEAD = 50;   // 头顶（耳朵）；角不算
+  const shaded = (x, y, occ) => occ.some(o => segPoly(x, y, L.x, L.y, o.poly));
   function darkAt(x, occ) {
-    for (const p of S.def.props) if (p.foot && x >= p.foot[0] && x <= p.foot[1]) return true;
-    for (const o of occ) if (segPoly(x, SHELF - .5, L.x, L.y, o.poly)) return true;
-    return false;
+    let foot = false;
+    for (const p of S.def.props) if (p.foot && x >= p.foot[0] && x <= p.foot[1]) { foot = true; break; }
+    if (!foot && !shaded(x, SHELF - .5, occ)) return false;
+    for (let h = 9; h <= HEAD; h += 9) if (!shaded(x, SHELF - Math.min(h, HEAD), occ)) return false;
+    return shaded(x, SHELF - HEAD, occ);
   }
   let samples = [];
   function computeLight() {
@@ -114,6 +128,9 @@ export function createLogic2({ log, fx = {} }) {
   // hold：过场中只让灯滑动、不推进规则（换景时幕是暗的，鹿不该在暗里被照散）
   function update(dt, { hold = false } = {}) {
     L.tx = clamp(L.tx, LX0, LX1); L.ty = clamp(L.ty, L_MINY, L_MAXY);
+    // 灯是挂着的一盏真灯：碰到道具就停在它上面，不会塞进东西里（塞进去的话从哪儿看过去都被挡住，满台全黑）
+    for (const o of occluders()) { let x0 = 1e9, x1 = -1e9, y0 = 1e9; for (const [x, y] of o.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); }
+      if (L.tx > x0 - LAMP_R && L.tx < x1 + LAMP_R && L.ty > y0 - LAMP_R) L.ty = y0 - LAMP_R; }
     L.x = approach(L.x, L.tx, 9, dt); L.y = approach(L.y, L.ty, 9, dt);
     S.goalPulse = Math.max(0, S.goalPulse - dt * .5);
     deer.look = Math.max(0, deer.look - dt);
@@ -165,9 +182,9 @@ export function createLogic2({ log, fx = {} }) {
   }
 
   function tips() {
-    if (S.si === 0) return ['鹿是影子，只能走在影子里。灯越低、越偏，影子越长。', '把灯拖到最左边、尽量放低，瓶子的影子就能一直铺到右边。'];
-    if (S.si === 1) return ['一个灯位不够，要分两步。书搭的桥下面永远是暗的。', '先从左边低处照，让鹿走到桥下；等它躲好，再把灯移到右边低处，用罐子的影子接到终点。'];
-    return ['灯的热会让转盘转动：把灯靠近风车停一会儿，它会转一格，换一个剪影。拿开再靠近，再转一格。', '羊太矮，举着铁环的孩子也不够高。转到最高的冷杉，再从左边低处照，长长的影子能铺到终点。'];
+    if (S.si === 0) return ['鹿是皮影，只能走在影子里，整只鹿都得被影子盖住。', '影子大不大，看东西离灯多近，不看东西本身多大：把灯贴到杆顶那颗星星的正上方，它的影子能盖满整段路。'];
+    if (S.si === 1) return ['一招不够：长长的影子和放大的影子，要接起来用。', '先把灯放到左边最低处，鹿会走到桥边；再把灯贴到那颗挂球的上方，它放大的影子从桥一直接到终点。'];
+    return ['灯是热的：灯靠近风车，热气会推着它转，每转一格换一个剪影。', '灯一直贴着，它就一直转。转到最高的冷杉时，把灯拉到最左边、放到最低，冷杉长长的影子能铺到终点。'];
   }
 
   setStage(0);

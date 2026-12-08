@@ -5,6 +5,6 @@ export default defineConfig({
   build: {
     target: 'es2019',
     assetsInlineLimit: 0,
-    rollupOptions: { input: { main: 'index.html', diag: 'diag.html' } },
+    rollupOptions: { input: { main: 'index.html' } },
   },
 });

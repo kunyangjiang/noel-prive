@@ -70,6 +70,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   let pondM = null, pondIce = null;
   if (S.pond) {
     pondM = F ? feltMaterial({ color: 0x3a6c98, sheen: .6 }) : new THREE.MeshStandardMaterial({ color: 0x3a6c98, roughness: .1, transparent: true, opacity: .92 });
+    if (F) pondM.clearcoat = .02;   // 每帧都会设成 .02 以上：一开始就打开清漆层，预热时编出来的着色器才是这一个
     const p = new THREE.Mesh(new THREE.CircleGeometry(1, 40), pondM); p.rotation.x = -Math.PI / 2;
     p.scale.set((X(S.pond.x1) - X(S.pond.x0)) / 2 + .02, .4, 1); p.position.set(X((S.pond.x0 + S.pond.x1) / 2), FLOOR_Y - .012, 0); p.receiveShadow = true; group.add(p);
     const c = document.createElement('canvas'); c.width = c.height = 256; const g2 = c.getContext('2d'); g2.strokeStyle = 'rgba(255,255,255,.75)'; g2.lineWidth = 1.2; for (let i = 0; i < 40; i++) { let x = Math.random() * 256, y = Math.random() * 256; g2.beginPath(); g2.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (Math.random() - .5) * 60; y += (Math.random() - .5) * 60; g2.lineTo(x, y); } g2.stroke(); }

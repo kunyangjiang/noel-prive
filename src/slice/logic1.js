@@ -3,7 +3,7 @@
 //   猫：醒着时伏低身子一路跟着地上移动的光斑（光斑在哪它就跟到哪），光斑停下来它就扑上去；光斑暗了，它就蜷在被灯烤暖的那块地板上睡（不回凳子，不限时）。
 //   鸟：灯靠近就飞走，飞向“离灯最远、而且离猫不近”的栖点；最想去的拉环被猫守着时，先扑过去再被吓开。
 //   窗帘：鸟落到拉绳末端的环上，环被拉下，窗帘拉开。
-// 第二段：灯的热融掉雪景球上的霜；霜化开后，球里的小太阳跟着灯走，绕球半圈本关结束。
+// 第二段：灯的热融掉雪景球上的霜；霜化开后，球里的小太阳亮起来跟着灯，随即进球里（不再要求绕球半圈）。
 import { clamp, approach } from './geom.js';
 
 export const FLOOR = 780;
@@ -74,13 +74,15 @@ export function createLogic1({ log, fx = {} }) {
     if (V.pool < .3) cat.dim += dt; else cat.dim = 0;
     const near = Math.abs(V.x - cat.x) < 170;
     if (cat.mode === 'sleep') {
-      if (V.still > .5 && near) { cat.mode = 'chase'; cat.target = clamp(V.x, 20, 370); F('wake')(); log.state('猫醒了'); }
+      if (V.still > .5 && near) { cat.mode = 'chase'; cat.target = clamp(V.x, 20, 370); cat.meowed = true; F('wake')(); log.state('猫醒了'); }
     } else {
+      // 被鸟惊醒的猫是不出声坐起来的：灯照过来时它还没叫过，照样叫一声（业主：先碰鸟、马上再碰猫，猫叫没了）
+      if (!cat.meowed && V.still > .5 && near && V.pool > .45) { cat.meowed = true; F('wake')(); }
       // 醒着、地上的光斑够亮：目标一直是光斑（不必等它停下）
     if (V.pool > .45) { cat.mode = 'chase'; cat.target = clamp(V.x, 20, 370); }
       // 光斑暗下去一会儿：猫在原地蜷起来睡（地板被灯烤暖了）。不回凳子，所以不用抢时间。
       if (cat.mode === 'chase' && cat.dim > 1.6 && Math.abs(cat.target - cat.x) < 3) {
-        cat.mode = 'sleep'; F('purr')(true); setTimeout(() => F('purr')(false), 2500);
+        cat.mode = 'sleep'; cat.meowed = false; F('purr')(true); setTimeout(() => F('purr')(false), 2500);
         log.state(cat.stool ? '猫在凳子上睡回去' : '猫蜷在暖地板上睡着');
       }
     }
@@ -128,7 +130,7 @@ export function createLogic1({ log, fx = {} }) {
         if (k2 > 0 && !f.scared) {
           f.scared = true; F('scared')();
           // 猫守着拉环：抬身朝鸟扑一爪，让人看见是谁把鸟吓开的
-          if (cat.mode === 'sleep') { cat.mode = 'chase'; cat.target = cat.x; cat.dim = 0; cat.pounced = true; }   // 睡着的也会被惊醒坐起来，地板暗着，过一会儿再睡回去
+          if (cat.mode === 'sleep') { cat.mode = 'chase'; cat.target = cat.x; cat.dim = 0; cat.pounced = true; cat.meowed = true; F('wake')(); }   // 业主：被鸟惊醒也叫一声   // 睡着的也会被惊醒坐起来，地板暗着，过一会儿再睡回去
           cat.gait = 'sit'; cat.gaitHold = 0;
           cat.swipe = 1; cat.face = Math.sign(perch[RING].x - cat.x) || cat.face; F('bat')();
         }
@@ -166,8 +168,9 @@ export function createLogic1({ log, fx = {} }) {
         const a = Math.atan2(L.y - GLOBE.y, L.x - GLOBE.x);
         if (S.lastAng !== null) { let da = a - S.lastAng; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; S.sunSweep += Math.abs(da); }
         S.lastAng = a;
-        if (!S.finished && (S.sunSweep > 1.8 || S.globeT > 25)) {
-          S.finished = true; log.state(S.sunSweep > 1.8 ? '发现球里的太阳跟着灯' : '（没绕球就结束了）');
+        // 霜一化开就进球里（试玩反馈：窗帘开了，大家就以为该进球了，再要绕球半圈太麻烦）。小太阳仍会跟着灯动一下
+        if (!S.finished && S.globeT > 1.4) {
+          S.finished = true; log.state('霜化开，进球里');
           F('done')();
         }
       }
@@ -184,12 +187,12 @@ export function createLogic1({ log, fx = {} }) {
   }
 
   function tips() {
-    if (S.phase === 'globe') return ['窗帘开了。把灯笼拿到窗台上的雪景球旁边，看看会发生什么。', '把灯笼绕着雪景球慢慢移动半圈，球里有东西跟着你的灯。'];
+    if (S.phase === 'globe') return ['窗帘开了。把灯笼拿到窗台上的雪景球旁边，看看会发生什么。', '灯笼靠近一点，停一停，让灯的暖意把霜化开。'];
     if (!L.lit) return ['点一下灯笼。'];
     return [
       '你只能移动灯光。鸟怕灯，会飞去离灯最远、又不靠近猫的地方。',
       '鸟想落到右下角的拉环上拉开窗帘，可猫守在旁边。把灯放低，猫会一路跟着地上的光斑走，光斑停下它就扑上去。',
-      '把猫引到左边，等灯拿高它会在那里睡着；再把灯移到鸟旁边惊它，它就会落到拉环上。',
+      '把猫引到左边，再把灯拿高，猫就在那儿睡着了；然后把灯移到鸟旁边吓一吓它，鸟就会落到拉环上。',
     ];
   }
 

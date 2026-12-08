@@ -109,18 +109,19 @@ export function startGlass(opts = {}) {
     <div class="sl-dots"><i class="on"></i></div>
     <button class="sl-bulb" aria-label="提示"></button>
     ${PLAYTEST ? '<button class="sl-pt" aria-label="试玩记录">≡</button>' : ''}
-    <div class="sl-tip"></div>
+    <div class="sl-tip"><span></span><button class="sl-tip-x" aria-label="关上提示">×</button></div>
     <div class="sl-end"><div>第 5 关到这里结束</div><small>下一段：光从球里透出来，照亮房间（还未制作）</small>${PLAYTEST ? '<button class="sl-sum">查看试玩记录</button>' : ''}</div>`;
   document.body.appendChild(ui);
   function $(s) { return ui.querySelector(s); }
   if (ARRIVE) $('.sl-start').style.display = 'none';
   else $('.sl-start').style.background = 'radial-gradient(ellipse at 50% 55%, rgba(5,6,10,.2), rgba(5,6,10,.85))';
   const tipState = { key: '', n: 0, hold: 0 };
+  $('.sl-tip-x').addEventListener('click', () => { tipState.hold = 0; });   // 业主：提示要能手动关
   $('.sl-bulb').onclick = () => {
     const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
     if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 12;
-    $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
+    $('.sl-tip span').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
   };
   if (PLAYTEST) { $('.sl-pt').onclick = () => showSummary(log); $('.sl-sum').onclick = () => showSummary(log); }
 
@@ -158,7 +159,6 @@ export function startGlass(opts = {}) {
     if (flash) { flash.style.opacity = String(1 - ease(modeT / 1.2)); if (mode !== 'intro' || modeT > 1.3) flash.style.display = 'none'; }
 
     dio.update(dt, t, { all: allT, hint: 0 });
-    sfx.beds({ flame: .25, wind: 0, flow: 0, flurry: 0 });
 
     tipState.hold = Math.max(0, tipState.hold - dt);
     $('.sl-tip').classList.toggle('on', tipState.hold > 0);

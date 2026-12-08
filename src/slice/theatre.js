@@ -11,11 +11,50 @@ import { buildDio1, Z } from './dio1.js';
 import { createSfx } from './sfx.js';
 import { createLog, showSummary } from '../greybox/log.js';
 import { injectCss } from './main.js';
+import { attachExtras } from '../extras.js';
 
 const NAMES = ['1-1 窗帘', '1-2 雪景球'];
 const HINT_AT = [30, 55, 85];
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 const AMBER = '#e2bd88';          // 和第 2 关幕布贴近灯的颜色一样
+
+// 布景：画布、相机、整座纸剧场（纸板都是现画的，台口那张最大）
+function makeStage() {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const camera = new THREE.PerspectiveCamera(32, 1, .05, 60);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07060a);
+  const dio = buildDio1(); scene.add(dio.group);
+  return { renderer, camera, scene, dio };
+}
+// 整条旅程从窗前开场时，页面还在加载（窗还没画出来）就先把第 1 关搭好：画纸板、编译着色器、传纹理、画一遍阴影。
+// 手机上这些要一秒多，而且着色器编译会卡住整个页面（iOS 的"并行编译"其实也是卡着的）；
+// 原来是在灯笼走向窗外、门要打开的那一刻做，画面会停一下。
+let pre = null;
+// 开场时这些都在加载小鹿跑的那 3 秒里做（业主：只用开头那几秒）。一样一样来、每样之间让页面画一帧，
+// 不一口气做完——没缓存的手机上一口气要卡 3 秒多，小鹿那几秒里页面整个停住，3 秒也是从卡完才开始算。
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+export async function prepareTheatre() {
+  if (pre) return;
+  const t0 = performance.now();
+  pre = makeStage();
+  const { renderer, camera, scene } = pre;
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.position.set(0, 0, 8); camera.updateProjectionMatrix();
+  scene.updateMatrixWorld(true);
+  const mats = new Map(), seen = new Set();
+  scene.traverse(o => (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => {
+    if (!mats.has(m)) mats.set(m, o);
+    Object.values(m).forEach(v => { if (v && v.isTexture) seen.add(v); });
+  }));
+  let worst = 0;
+  const step = async f => { await nextFrame(); const a = performance.now(); try { await f(); } catch (e) { console.warn('预备第 1 关', e); } worst = Math.max(worst, performance.now() - a); };
+  for (const o of new Set(mats.values())) await step(() => renderer.compileAsync(o, camera, scene));
+  for (const v of seen) await step(() => renderer.initTexture(v));
+  await step(() => renderer.render(scene, camera));      // 阴影用的着色器和阴影图
+  console.info('[预备] 第 1 关 ' + Math.round(performance.now() - t0) + ' ms，最长一下 ' + Math.round(worst) + ' ms');
+}
 
 export function startTheatre(opts = {}) {
   const q = new URLSearchParams(location.search);
@@ -25,23 +64,19 @@ export function startTheatre(opts = {}) {
   document.body.style.cssText += ';margin:0;background:#06080c;overflow:hidden;touch-action:none';
   injectCss();
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const { renderer, camera, scene, dio } = pre || makeStage(); pre = null;
   const cv = renderer.domElement; cv.className = 'sl-cv'; document.body.appendChild(cv);
-  const camera = new THREE.PerspectiveCamera(32, 1, .05, 60);
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07060a);
-  const sfx = createSfx();
+  const sfx = createSfx({ ctx: opts.ctx || null });   // 从窗前开场过来时沿用开场那个已经能出声的 AudioContext（iOS 上新建的要等手指抬起才解锁）
   const log = createLog(); window.__th = { log };
 
   const fx = {
-    ignite: () => sfx.ignite(), wake: () => sfx.purr(false), hop: () => sfx.hop(), pounce: () => sfx.step(.4),
+    ignite: () => sfx.ignite(), wake: () => { sfx.purr(false); setTimeout(() => sfx.meow(), 250); },   // 业主：灯把猫叫醒，它叫一声（谢幕那只猫的叫声）
+    hop: () => sfx.hop(), pounce: () => sfx.step(.4),
     purr: on => sfx.purr(on), bat: () => sfx.ruffle(), wings: v => sfx.wings(v), land: () => sfx.ruffle(), scared: () => sfx.wings(.5),
     curtain: () => { sfx.silk(); }, frost: () => sfx.crackle(5), done: () => beginFinale(),
   };
   const lg = createLogic1({ log, fx });
-  const dio = buildDio1(); scene.add(dio.group);
+  const ext = attachExtras('L1', { THREE, group: dio.group, lamp: () => lg.L });
 
   let mode = 'start', modeT = 0, hintN = 0, fin = null, segI = 0;
   log.begin(101, NAMES[0]);
@@ -90,7 +125,7 @@ export function startTheatre(opts = {}) {
     return ray.ray.intersectPlane(plane, hit) ? { x: dx(hit.x), y: dy(hit.y) } : null;
   }
   cv.addEventListener('pointerdown', e => {
-    sfx.unlock();
+    sfx.unlock(); sfx.music(true, undefined, 1);   // 关卡背景音乐（已经在放就接着放；第几层乐器）
     if (mode === 'start') { mode = 'intro'; modeT = 0; $('.sl-start').classList.add('gone'); return; }
     if (mode === 'intro') { if (modeT > 2.6) { mode = 'play'; modeT = 0; } return; }
     if (mode !== 'play') return;
@@ -113,17 +148,18 @@ export function startTheatre(opts = {}) {
     <div class="sl-dots"></div>
     <button class="sl-bulb" aria-label="提示"></button>
     ${PLAYTEST ? '<button class="sl-pt" aria-label="试玩记录">≡</button>' : ''}
-    <div class="sl-tip"></div>`;
+    <div class="sl-tip"><span></span><button class="sl-tip-x" aria-label="关上提示">×</button></div>`;
   document.body.appendChild(ui);
   function $(s) { return ui.querySelector(s); }
   $('.sl-start').style.background = 'radial-gradient(ellipse at 50% 55%, rgba(6,8,12,.15), rgba(6,8,12,.8))';   // 开场看得见合着的大幕
   const tipState = { key: '', n: 0, hold: 0 };
+  onTap($('.sl-tip-x'), () => { tipState.hold = 0; });   // 业主：提示要能手动关
   onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.reset(); } });
   onTap($('.sl-bulb'), () => {
     const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
     if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
-    $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
+    $('.sl-tip span').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
   });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   // 从开场的窗穿过来：不再等「轻触，开幕」，那片暖光收进台口，大幕直接拉开
@@ -169,7 +205,7 @@ export function startTheatre(opts = {}) {
     removeEventListener('resize', resize);
     ui.remove(); cv.remove();
     scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { ['map', 'roughnessMap', 'metalnessMap'].forEach(k => o.material[k] && o.material[k].dispose()); o.material.dispose(); } });
-    renderer.dispose();
+    renderer.dispose(); renderer.forceContextLoss();   // 立刻交还 WebGL 画布（Safari 不会马上回收）
     log.save();
     import('./puppet.js').then(m => m.startPuppet({ arrive: true, sfx, log, flash: flashEl }));
   }
@@ -242,10 +278,11 @@ export function startTheatre(opts = {}) {
     aimCam.lookAt(aimLook); aimCam.updateMatrixWorld();
     aimCam.projectionMatrix.copy(camera.projectionMatrix); aimCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
 
+    ext.update(dt, t);
     dio.update(lg, dt, t, { lit, show, lampZ, glow, skyA, room, houseA: mode === 'start' ? 1 : mode === 'intro' ? 1 - .9 * ease((modeT - .2) / 2.4) : .1 * room });
 
     // ---- 声音 ----
-    sfx.beds({ flame: lit * .55, wind: 0, flow: 0, flurry: 0 });
+    // 纸剧场不放灯笼的火苗声（业主：剧院里没必要，听着像底噪）
 
     // ---- 提示卡 ----
     tipState.hold = Math.max(0, tipState.hold - dt);

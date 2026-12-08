@@ -5,6 +5,10 @@
 const FELT = [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66];
 
 // 0.5 秒无声 WAV（8kHz 单声道），用作 iOS 旧系统的会话保持
+// 放一个媒体元素、出错不管。夸克等浏览器接管了网页里的媒体播放，它们的 play() 不返回 Promise——
+// 直接 .play().catch(...) 会抛错，声音整个起不来（业主用夸克测：开场的灯点不动、点了也没声音）
+export function playQuiet(el) { try { const p = el.play(); if (p && p.catch) p.catch(() => {}); } catch { /* 无妨 */ } }
+
 function silentWav() {
   const n = 4000, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -184,7 +188,7 @@ export function createAudio(opts = {}) {
     purrNode = null;
   }
 
-  return {
+  const api = {
     /** 小鸟起飞 */
     wings(vel = 1) { if (!ctx) return; flutter(ctx.currentTime, 4 + (Math.random() * 3 | 0), vel); },
     /** 小鸟醒来：一下很轻的抖羽 */
@@ -218,7 +222,7 @@ export function createAudio(opts = {}) {
     unlock() {
       if (ctx) {
         if (ctx.state !== 'running') ctx.resume();
-        if (keepAlive && keepAlive.paused) keepAlive.play().catch(() => {});
+        if (keepAlive && keepAlive.paused) playQuiet(keepAlive);
         return;
       }
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -228,18 +232,18 @@ export function createAudio(opts = {}) {
       // 两种办法在 iOS 上同时用：微信等内置浏览器里 audioSession 可能存在却不生效。
       if (opts.session !== false && navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
       const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      if (iOS && opts.keepAlive !== false) {
+      if (iOS && opts.keepAlive !== false && !opts.ctx) {
         keepAlive = new Audio(silentWav());
         keepAlive.loop = true;
         keepAlive.setAttribute('playsinline', '');
-        keepAlive.play().catch(() => {});
+        playQuiet(keepAlive);
       }
-      ctx = new AC();
+      ctx = opts.ctx || new AC();   // opts.ctx：沿用一个已经能出声的 AudioContext（谢幕接在圣诞树后面时，不用等下一次触碰）
       history.push(ctx.state);
       ctx.onstatechange = () => { history.push(ctx.state); if (history.length > 6) history.shift(); };
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -18; comp.ratio.value = 3;
-      master = ctx.createGain(); master.gain.value = .9;
+      master = ctx.createGain(); master.gain.value = .9 * (opts.level ?? 1);   // opts.level：整体响度（全程响度统一用，见 slice/sfx.js）
       master.connect(comp); comp.connect(ctx.destination);
       verb = ctx.createConvolver(); verb.buffer = impulse(3.2);
       const wet = ctx.createGain(); wet.gain.value = .42;
@@ -252,14 +256,14 @@ export function createAudio(opts = {}) {
       // 回到页面时恢复
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) { ctx.suspend(); keepAlive && keepAlive.pause(); }
-        else { ctx.resume(); keepAlive && keepAlive.play().catch(() => {}); }
+        else { ctx.resume(); keepAlive && playQuiet(keepAlive); }
       });
     },
 
     /** 底音层级：0–3 */
     setLevel(x) {
       if (!ctx) return;
-      const vols = [.10, .045, .03];
+      const vols = [.10, .045, .03].map(v => v * (opts.drone ?? 1));   // opts.drone：底音的响度（旅程里压低，见 main.js）
       layers.forEach((g, i) => g.gain.setTargetAtTime(Math.max(0, Math.min(1, x - i)) * vols[i], ctx.currentTime, 2.5));
     },
 
@@ -352,4 +356,6 @@ export function createAudio(opts = {}) {
       hiss(t + .1, .006, 1.3);
     },
   };
+  (window.__auds ||= []).push(api);   // ?perf=1 测速时一起报各个 AudioContext 的状态
+  return api;
 }

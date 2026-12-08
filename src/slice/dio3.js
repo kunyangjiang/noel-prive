@@ -147,7 +147,8 @@ export function buildDio3() {
     const hop = d.hop ? Math.sin(Math.min(1, d.hopU) * Math.PI) * .1 : 0;
     {
       const dtA = dt;
-      deer.root.position.set(X(d.x), Y(lg.surf(d.x)) + (d.x > POND.x0 && d.x < POND.x1 ? .004 : 0), DEER_Z);
+      const edge = Math.min(1, Math.max(0, (d.x - 296) / 32)), inZ = DEER_Z - .06 * edge * edge * (3 - 2 * edge);   // 走到球的右边缘时往球心收一点，头不碰玻璃
+      deer.root.position.set(X(d.x), Y(lg.surf(d.x)) + (d.x > POND.x0 && d.x < POND.x1 ? .004 : 0), inZ);
       deer.update(dtA, { moving: d.moving, walk: d.walk, face: d.face, why: d.why, hop: hop / .13, lookAtCam: deerLook > 0 ? 1 : 0 }, t);
     }
     deerLook = Math.max(0, deerLook - dt);

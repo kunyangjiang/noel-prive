@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
 import { save as saveProgress } from '../progress.js';
+import { attachExtras } from '../extras.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic2, SHELF } from './logic2.js';
 import { buildDio2 } from './dio2.js';
@@ -39,6 +40,7 @@ export function startPuppet(opts = {}) {
   };
   const lg = createLogic2({ log, fx });
   const dio = buildDio2(); scene.add(dio.group);
+  const ext = attachExtras('L2', { THREE, group: dio.group, screen: dio.screenCenter });
 
   let mode = 'start', modeT = 0, hintN = 0, cut = null, lit = 0, dim = 1;
   const startStage = clamp(opts.stage ?? ((+q.get('stage') || 1) - 1), 0, 2);
@@ -81,7 +83,7 @@ export function startPuppet(opts = {}) {
     return ray.ray.intersectPlane(plane, hit) ? { x: dx(hit.x), y: dy(hit.y) } : null;
   }
   cv.addEventListener('pointerdown', e => {
-    sfx.unlock();
+    sfx.unlock(); sfx.music(true, undefined, 2);   // 关卡背景音乐（已经在放就接着放；第几层乐器）
     if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 300); return; }
     if (mode === 'intro') { if (modeT > 1) { mode = 'play'; modeT = 0; } return; }
     if (mode !== 'play') return;
@@ -113,17 +115,18 @@ export function startPuppet(opts = {}) {
     <div class="sl-dots"></div>
     <button class="sl-bulb" aria-label="提示"></button>
     ${PLAYTEST ? '<button class="sl-pt" aria-label="试玩记录">≡</button>' : ''}
-    <div class="sl-tip"></div>
+    <div class="sl-tip"><span></span><button class="sl-tip-x" aria-label="关上提示">×</button></div>
     <div class="sl-end"><div>第 2 关到这里结束</div><small>下一段：影子落进光里（转场还未接上）</small><button class="sl-again">从头再玩</button>${PLAYTEST ? '<button class="sl-sum">查看试玩记录</button>' : ''}</div>`;
   document.body.appendChild(ui);
   const $ = s => ui.querySelector(s);
   const tipState = { key: '', n: 0, hold: 0 };
+  onTap($('.sl-tip-x'), () => { tipState.hold = 0; });   // 业主：提示要能手动关
   onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.setStage(lg.S.si, true); } });
   onTap($('.sl-bulb'), () => {
     const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
     if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
     tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
-    $('.sl-tip').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
+    $('.sl-tip span').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
   });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); mode = 'play'; modeT = 0; dim = 1; enterStage(0, false); };
@@ -173,7 +176,7 @@ export function startPuppet(opts = {}) {
     removeEventListener('resize', resize);
     ui.remove(); cv.remove();
     scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.uniforms && o.material.uniforms.map && o.material.uniforms.map.value) o.material.uniforms.map.value.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
-    renderer.dispose();
+    renderer.dispose(); renderer.forceContextLoss();   // 立刻交还 WebGL 画布（Safari 不会马上回收）
     log.save();
     startSlice({ arrive: true, sfx, log, flash: flashEl });
   }
@@ -239,9 +242,9 @@ export function startPuppet(opts = {}) {
     const fin = cut && cut.last ? ease((cut.t - 1.6) / 1.8) : mode === 'end' ? 1 : 0;
     const jump = cut && cut.last ? ease((cut.t - .5) / 1.2) : mode === 'end' ? 1 : 0;
     dio.update(lg, dt, t, { dim, lit, finale: fin, jump });
+    ext.update(dt, t, { dim });
 
     // ---- 声音 ----
-    sfx.beds({ flame: lit * (.45 + (lg.S.near ? .5 : 0)), wind: 0, flow: 0, flurry: 0 });
     if (lg.deer.moving && mode === 'play') { stepT += dt; if (stepT > .3) { stepT = 0; sfx.step(.2); } }
 
     // ---- 提示卡 ----
