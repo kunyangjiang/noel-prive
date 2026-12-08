@@ -289,16 +289,14 @@ export function startCross(opts = {}) {
   scene.add(ring);
   const widthCache = new Map();
   if (import.meta.env.DEV) window.__ring = { ring, ringMat, widthCache };   // 只在本机：核对
-  function previewWidth(a, b) {   // 粗一点的格子量一下宽度（只为画圈，算得快；同一对光道只算一次）
-    const key = a.w.id + a.k + b.w.id + b.k; if (widthCache.has(key)) return widthCache.get(key);
-    const st = VOX * 2, pts = [];
-    for (let x = -.96; x <= .96; x += st) for (let y = st / 2; y <= .96; y += st) for (let z = -.96; z <= .96; z += st) {
-      const p = [x, y, z]; if (p[1] > .005 && x * x + y * y + z * z < .97 * .97 && inBeam(a.w, a.d, p) && inBeam(b.w, b.d, p)) pts.push(p);
-    }
-    let w = 0;
-    if (pts.length > 2) { const m = [0, 0]; pts.forEach(p => { m[0] += p[0] / pts.length; m[1] += p[2] / pts.length; }); pts.forEach(p => { w = Math.max(w, Math.abs(p[0] - m[0]), Math.abs(p[2] - m[1])); }); }
-    widthCache.set(key, w); return w;
-  }
+  // 每一对光道交出来多宽：关卡一打开就在后台线程里精算好（见 crossWidths.js），算好之前不画圈
+  const fillWidths = o => Object.entries(o).forEach(([k, v]) => widthCache.set(k, v));
+  try {
+    const wk = new Worker(new URL('./crossWidths.js', import.meta.url), { type: 'module' });
+    wk.onmessage = e => { fillWidths(e.data); wk.terminate(); };
+    wk.onerror = () => { wk.terminate(); setTimeout(() => import('./crossWidths.js').then(m => fillWidths(m.allWidths())), 0); };
+  } catch { setTimeout(() => import('./crossWidths.js').then(m => fillWidths(m.allWidths())), 0); }
+  const previewWidth = (a, b) => widthCache.get(a.w.id + a.k + b.w.id + b.k) || 0;
   function updPreview(dt) {
     const S = lg.S, sn = S.snap, prev = S.mem;
     let show = false;
@@ -307,7 +305,7 @@ export function startCross(opts = {}) {
       if (w > 0) {
         const top = S.stack[S.stack.length - 1];
         const y = !top ? 0 : top.kind === 'star' ? top.y + top.h * .8 : top.y + top.h * (1 - NEST);
-        const fits = !top || (top.kind === 'tier' && w <= top.w * 1.12);
+        const fits = !top || (top.kind === 'tier' && w <= top.w * .92);   // 和判定一样：要比下面那层明显小一圈
         ring.position.set(0, y + .012, 0); ring.scale.setScalar(w);
         ringMat.color.setHex(fits ? 0xffd98a : 0xff6a5a); fillMat.color.copy(ringMat.color);
         show = true;

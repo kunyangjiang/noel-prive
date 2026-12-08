@@ -110,13 +110,19 @@ export function createLogicX({ log, fx = {} }) {
     else {
       piece.y = top.kind === 'star' ? top.y + top.h * .8 : top.y + top.h * (1 - NEST);
       if (piece.w > top.w * 1.12) fall = true;        // 比下面的宽：压不住
+      if (top.kind === 'star') fall = true;           // 星上面放不住东西（业主 2026-12-08：星上又叠了一颗星也不倒）
+      // 业主（2026-12-08）：判错要够多，不然玩家一直往上堆也不知道该干什么——和下面那层差不多大（不是明显小一圈）也站不住；
+      // 这样留在台上的永远是一棵还能完成的树
+      if (kind === 'tier' && top.kind === 'tier' && piece.w > top.w * .92) fall = true;
     }
     S.stack.push(piece);
     once('first-' + kind, kind === 'star' ? '结出了星' : '第一次结出一层');
     log.state('结出：' + (kind === 'star' ? '星' : ['大', '中大', '中', '中小', '小'][piece.size] + '层') + '，落在第 ' + S.stack.length + ' 层');
     F('crystal')(piece, fall);
-    if (fall) { log.attempt('上面比下面宽，整摞倒了'); topple('wide'); return; }
+    if (fall) { log.attempt(top.kind === 'star' ? '星上面又放了东西，整摞倒了' : piece.w > top.w * 1.12 ? '上面比下面宽，整摞倒了' : '和下面那层差不多大，整摞倒了'); topple('wide'); return; }
     checkDone();
+    // 星放上去了却没成（不到三层、或者不是一层比一层小）：这一摞已经成不了树，直接倒掉重来，不让人接着往上叠
+    if (kind === 'star' && !S.done) { log.attempt('星放上去了，但下面的树不对，整摞倒了'); topple('wide'); }
   }
   // 整摞倒下，摔回雪里
   function topple(why) {

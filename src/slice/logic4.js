@@ -13,14 +13,14 @@ const GROW = 2.4;   // 雪球每滚一趟最多长这么多：一趟不够撞倒
 
 export function stage(i) {
   const gnd = new Array(N).fill(G0), snow = new Array(N).fill(0), wet = new Array(N).fill(0);
-  const S = { i, gnd, snow, wet, rocks: [], shade: null, pond: null, start: 50, goal: 330, ball: null, tree: null, crack: null };
+  const S = { i, gnd, snow, wet, rocks: [], shade: null, pond: null, start: 60, goal: 330, ball: null, tree: null, crack: null };
   const each = (a, b, f) => { for (let k = 0; k < N; k++) { const x = colX(k); if (x >= a && x <= b) f(k, x); } };
   if (i === 0) {
     S.goal = 290; // 倒多了的雪会堆在右边的球壁下，终点停在它前面
     each(162, 194, k => gnd[k] = 555);
     each(44, 156, (k, x) => snow[k] = Math.max(0, 30 * (1 - Math.abs(x - 100) / 56)));
   } else if (i === 1) {
-    S.start = 48;
+    S.start = 60;
     each(120, 140, k => gnd[k] = 550);
     each(300, 346, k => gnd[k] = 494);
     each(150, 214, (k, x) => snow[k] = Math.max(0, 20 * (1 - Math.abs(x - 182) / 32)));
@@ -30,8 +30,10 @@ export function stage(i) {
     S.rocks = [[[116, 466], [228, 466], [228, 530], [222, 530], [222, 478], [116, 478]]];
     S.shade = [116, 228];   // 檐底下：怎么照都是阴影，雪不会黏
   } else {
-    S.start = 46; S.goal = 336;
-    each(52, 68, (k, x) => gnd[k] = G0 + 3 * (1 - Math.abs(x - 60) / 8));
+    // 业主（2026-12-08）：鹿进场时身子露在玻璃外——起点原来 46，球在这一高度的内半径只到约 41，鹿身子往后伸出玻璃；
+    // 三段都改成和第 1 段一样从 60 起步，雪球和它的小土包跟着往右挪，和鹿的间距不变；终点也收回到 328（再右鹿头会伸出去）
+    S.start = 60; S.goal = 328;
+    each(66, 82, (k, x) => gnd[k] = G0 + 3 * (1 - Math.abs(x - 74) / 8));
     each(96, 150, k => snow[k] = 6);
     S.pond = { x0: 160, x1: 230, ice: 0 };
     each(160, 230, k => gnd[k] = 534);
@@ -39,7 +41,7 @@ export function stage(i) {
     each(272, 310, k => gnd[k] = 580);
     S.tree = { x: 262, fall: 0, down: false };
     S.packed = true;
-    S.ball = { x: 60, v: 0, r: 8, sink: 0, home: 60, roll: 0, cap: 8 + GROW, rest: 0 };
+    S.ball = { x: 74, v: 0, r: 8, sink: 0, home: 74, roll: 0, cap: 8 + GROW, rest: 0 };
   }
   return S;
 }
