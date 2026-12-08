@@ -12,7 +12,9 @@ export function skyOf(L) {
   const ddx = L.x - C.x, ddy = L.y - C.y, d = Math.hypot(ddx, ddy) || 1;
   return { dir: [ddx / d, ddy / d], d, up: ddy / d < -.06 };
 }
-export const tempOf = d => clamp(1 - 2 * (d - 215) / 90, -1, 1);
+// 业主（2026-12-07 朋友试玩：灯举高了也没结冰）：暖的一侧不变；变冷提前——原来要离球心 274 才算冷、305 才最冷，
+// 现在离开暖区以后降得更快：约 266 就算冷、约 289 最冷。灯笼一开始停在 258（正上方），那里仍然不冷不暖
+export const tempOf = d => d <= 246.5 ? clamp(1 - 2 * (d - 215) / 90, -1, 1) : clamp(.3 - .6 * (d - 246.5) / 19.5, -1, 1);
 
 export function inPoly(x, y, pts) {
   let c = false;

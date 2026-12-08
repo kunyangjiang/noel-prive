@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { save as saveProgress } from '../progress.js';
 import { ICONS, ICON_BTN, ICON_INK, ICON_GOLD, onTap } from '../icons.js';
+import { tipBox } from './tipui.js';
 import { X, Y, dx, dy, clamp, approach, C } from './geom.js';
 import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, FLOOR_Y, SILL_Y } from './world.js';
 import { createLogic3 } from './logic3.js';
@@ -179,7 +180,7 @@ export function startSlice(opts = {}) {
 
   // ---------- 状态 ----------
   let segI = clamp(opts.seg ?? ((+q.get('seg') || 1) - 1), 0, SEGS.length - 1);
-  let lg = null, dio = null, mode = 'start', modeT = 0, hintN = 0;
+  let lg = null, dio = null, mode = 'start', modeT = 0, hintN = 0, tb = null;
   let shakeTilt = 0, shakeT = 0, shakeVel = 0, everRocked = false, everTilted = false;
   let lampPos = { x: 195, y: 212 };
   const tiltNow = () => lg && lg.W ? lg.W.tilt : shakeTilt;
@@ -206,7 +207,7 @@ export function startSlice(opts = {}) {
     lg.L.x = lg.L.tx = lampPos.x; lg.L.y = lg.L.ty = lampPos.y;
     interior.inner.add(dio.group);
     if (trans && trans.next >= 0) { wrapDio(dio).forEach(it => sqSet(it, 0)); if (trans.kind === 'wool') wrapInterior().forEach(it => { it.began = false; sqSet(it, 0); }); }
-    hintN = 0; tipState.key = ''; ballFocus = 0; segDots();
+    hintN = 0; tb && tb.reset(); ballFocus = 0; segDots();
   }
 
   // ---------- 镜头 ----------
@@ -330,15 +331,7 @@ export function startSlice(opts = {}) {
   document.body.appendChild(ui);
   const $ = s => ui.querySelector(s);
   onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); const keep = lampPos; startSeg(segI); } });
-  const tipState = { key: '', n: 0, hold: 0 };
-  onTap($('.sl-tip-x'), () => { tipState.hold = 0; });   // 业主：提示要能手动关
-  onTap($('.sl-bulb'), () => {
-    if (!lg) return;
-    const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
-    if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
-    tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
-    $('.sl-tip span').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
-  });
+  tb = tipBox(ui, { tips: () => lg ? lg.tips() : [], log, skip: { can: () => mode === 'play' && !trans && !!lg && lg.skip.can(), go: () => lg.skip.go() } });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); interior.inner.remove(finale.group); mode = 'play'; lampPos = { x: 195, y: 212 }; startSeg(0); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);
@@ -632,9 +625,7 @@ export function startSlice(opts = {}) {
     if (lg.deer.moving) { stepT += dt; if (stepT > .32) { stepT = 0; sfx.step(.25); } }
 
     // ---- 提示卡 ----
-    tipState.hold = Math.max(0, tipState.hold - dt);
-    $('.sl-tip').classList.toggle('on', tipState.hold > 0);
-    $('.sl-bulb').classList.toggle('glow', hintN >= 1);
+    tb.update(dt, { show: mode === 'play' && !trans, stuck: log.sinceState });
     ui.classList.toggle('playing', mode === 'play');
 
     // ---- 画 ----
@@ -719,6 +710,14 @@ export function injectCss() {
   .sl-reset{left:58px}.sl-ui .sl-reset{background-image:${ICONS.restart(ICON_INK)}}
   .sl-bulb{right:12px}.sl-ui .sl-bulb{background-image:${ICONS.hint(ICON_INK)}}
   .sl-ui .sl-bulb.glow{opacity:1!important;background-image:${ICONS.hint(ICON_GOLD)};filter:drop-shadow(0 0 2px rgba(0,0,0,.6)) drop-shadow(0 0 8px rgba(255,217,138,.75))}
+  /* 业主：卡住 15 秒灯泡亮起时，灯泡玻璃上方五道光芒，慢慢呼吸（不画成一圈，不像太阳） */
+  .sl-ui .sl-bulb::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .8s;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg stroke='%23ffd98a' stroke-width='1.7' stroke-linecap='round' fill='none'%3E%3Cpath d='M20 7.8V4M24.8 9.4 26.8 6M15.2 9.4 13.2 6M28.2 12.9 31.6 10.9M11.8 12.9 8.4 10.9'/%3E%3C/g%3E%3C/svg%3E") center/40px 40px no-repeat}
+  .sl-ui .sl-bulb.glow::before{opacity:1;animation:sl-breathe 2.4s ease-in-out infinite}
+  @keyframes sl-breathe{0%,100%{opacity:.3}50%{opacity:1}}
+  .sl-tip-dots{display:flex;gap:7px;margin-top:9px}.sl-tip-dots:empty{display:none}
+  .sl-tip-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,217,138,.22);display:block}.sl-tip-dots i.on{background:#d8b56a}
+  .sl-ui .sl-skip{display:block;margin-top:10px;padding:4px 0;font-size:14px;color:#ffd98a;letter-spacing:.06em}
+  .sl-tip:not(.on) .sl-skip{pointer-events:none}
   .sl-pt{right:56px;color:#9aa3b0;font-size:20px}
   .sl-dots{position:absolute;top:calc(28px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;pointer-events:auto;opacity:0;transition:opacity .6s}
   .sl-ui.playing .sl-dots{opacity:.6}

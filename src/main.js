@@ -120,7 +120,8 @@ const straws = STRAWS.map(([x, y, A]) => ({ x, y, A, on: false, level: 0, phase:
 const drops = DROPS.map(d => ({ ...d, on: false, level: 0, phase: Math.random() * 10 }));
 const sparks = [];
 const timers = [];
-let amb = 0.30, frameAmb = 0.20, meltAll = 0;
+// 整条旅程的开场（业主 2026-12-07，朋友说亮暗不明显）：没点蜡烛之前整幅画更暗，每点亮一根亮一截
+let amb = FLOW ? 0.22 : 0.30, frameAmb = 0.20, meltAll = 0;
 let idle = 0, noteStep = 0, now = 0;
 let garlandMeet = 0;       // 两边的光在蝴蝶结下汇合的次数
 let movementII = false;    // 第二乐章是否完成
@@ -372,6 +373,24 @@ window.__noelWindow = {
   },
 };
 
+/* ---------- 开场的一句话 ---------- */
+// 业主（2026-12-07，朋友在开场不知道要做什么）：卡住 10 秒，底下淡淡出现一句；做到了就收起
+const caption = FLOW ? Object.assign(document.createElement('div'), { id: 'win-cap' }) : null;
+if (caption) {
+  caption.style.cssText = 'position:fixed;left:0;right:0;bottom:11%;text-align:center;font:15px/1.5 system-ui,sans-serif;color:#efe2c4;letter-spacing:.06em;text-shadow:0 1px 6px #000c;opacity:0;transition:opacity 1s;pointer-events:none;z-index:5';
+  document.body.appendChild(caption);
+}
+let capKey = '', capWait = 0;
+function updCaption(dt, nLit) {
+  if (!caption) return;
+  const key = phase !== 'pro' || away || star.on || stage.style.display === 'none' ? '' : !lantern.on ? 'lamp' : nLit < candles.length ? 'candle' + nLit : 'star';
+  if (key !== capKey) { capKey = key; capWait = 0; caption.style.opacity = '0'; }
+  capWait += dt;
+  if (!key || capWait < 10) return;
+  caption.textContent = key === 'lamp' ? '点一下灯笼' : key === 'star' ? '蜡烛都亮了，再碰树顶的星' : '用灯笼碰一碰树上的蜡烛';
+  caption.style.opacity = '.85';
+}
+
 /* ---------- 调试捷径 ---------- */
 if (q.has('lit')) { lantern.on = true; lantern.lit = 1; amb = .36; frameAmb = .5; }
 if (q.has('lx')) { lantern.x = lantern.tx = +q.get('lx'); lantern.y = lantern.ty = +q.get('ly'); }
@@ -482,10 +501,12 @@ function frame(ms) {
   lantern.swingV += ((target - lantern.swing) * 70 - lantern.swingV * 5) * dt;
   lantern.swing = Math.max(-24, Math.min(24, lantern.swing + lantern.swingV * dt));
 
+  const nLit = candles.filter(c => c.on).length;
+  const dim = FLOW && phase === 'pro' && !star.on ? 1 - nLit / candles.length : 0;   // 开场：还有几根没点
   if (lantern.on) {
     lantern.lit = Math.min(1, lantern.lit + dt / 1.2);
-    amb += (.36 - amb) * dt * .8;
-    frameAmb += (.5 - frameAmb) * dt * .6;
+    amb += ((.36 - .16 * dim) - amb) * dt * .8;
+    frameAmb += ((.5 - .14 * dim) - frameAmb) * dt * .6;
   }
   const lf = flick(t, 0);
   const hot = lantern.lit > .9;
@@ -571,7 +592,9 @@ function frame(ms) {
   // 光源（上限 8）：灯笼、顶星、蜡烛、火星
   const lights = [[lantern.x, lantern.y - 2, 235, 1.2 * ease(lantern.lit) * (.9 + .1 * lf)]];
   if (star.level > 0) lights.push([STAR.x, STAR.y, 270, .95 * ease(star.level) * (.95 + .05 * flick(t, 7))]);
-  candles.forEach(c => { if (c.level > 0) lights.push([c.x, c.y - c.h - 4, 92, .7 * ease(c.level) * (.86 + .14 * flick(t, c.phase))]); });
+  // 开场里每根蜡烛照得更开：点亮一根，它那一层树明显亮起来
+  const cR = FLOW && phase === 'pro' ? 150 : 92, cI = FLOW && phase === 'pro' ? .95 : .7;
+  candles.forEach(c => { if (c.level > 0) lights.push([c.x, c.y - c.h - 4, cR, cI * ease(c.level) * (.86 + .14 * flick(t, c.phase))]); });
   const cl = carousel.lightSource(flick(t, 3)); if (cl) lights.push(cl);
   sparks.filter(s => s.d < s.path.len).slice(0, 8 - lights.length).forEach(s => lights.push([s.x, s.y, 48, .55]));
 
@@ -597,7 +620,9 @@ function frame(ms) {
   kindle.flush();
   if (ready) comp.draw({ view, lights, amb, frameAmb, time: t, meltAll: ease(meltAll) });
   lanternView.update({ x: lantern.x, y: lantern.y, swing: lantern.swing, lit: ease(lantern.lit), flick: lf, hint: .5 + .5 * Math.sin(t * 2.2) });
-  candles.forEach((c, i) => flameViews[i].update(ease(c.level), flick(t, c.phase)));
+  const waitOn = FLOW && phase === 'pro' && hot && !away && !star.on;
+  candles.forEach((c, i) => flameViews[i].update(ease(c.level), flick(t, c.phase), waitOn && !c.on ? .5 + .5 * Math.sin(t * 1.7 + i * 1.3) : 0));
+  updCaption(dt, nLit);
   straws.forEach((s, i) => strawViews[i].update(ease(s.level), t, s.phase));
   drops.forEach((d, i) => dropViews[i].update(ease(d.level), t, d.phase));
   sparkView.update(sparks.map(s => ({ x: s.x ?? 0, y: s.y ?? 0, tail: s.tail, a: 1 - s.end })));

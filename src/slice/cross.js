@@ -2,6 +2,7 @@
 // 验证：灯的远近决定光道粗细、交叉结出的层会叠起来、宽的压在窄的上面会倒——这条推理链玩家能不能自己走通。不做美术。
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
+import { tipBox } from './tipui.js';
 import { save as saveProgress } from '../progress.js';
 import { attachExtras } from '../extras.js';
 import { approach } from './geom.js';
@@ -9,7 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { createLogicX, WINDOWS, LAMP_R, inBeam } from './logicX.js';
+import { createLogicX, WINDOWS, LAMP_R, inBeam, kindOf, NEST, VOX } from './logicX.js';
 import { buildDome, buildWindow, buildShaft, glassMaterial, tierGeometry, starGeometry } from './crossArt.js';
 import { createSfx } from './sfx.js';
 import { createDeer } from './deer.js';
@@ -276,6 +277,46 @@ export function startCross(opts = {}) {
     busy = { t: 0, topple: true, end: 1.6 };
   }
 
+  // ---------- 松手前就看得出这一层多大 ----------
+  // 业主（朋友都说拼圣诞树太难）：难在松手前不知道这一层会不会比下面宽、一松手整摞就倒。
+  // 拖着灯、这一下松手就会结出一层时，在这一摞的顶上画一圈：放得下是金色，比下面那层宽（会倒）是红色
+  // 一道有宽度的圈（手机上细线看不见）＋圈里很淡的一片，像这一层的"影子"
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+  const fillMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+  const ring = new THREE.Group(); ring.renderOrder = 9;
+  const band = new THREE.Mesh(new THREE.RingGeometry(.93, 1, 96), ringMat), disc = new THREE.Mesh(new THREE.CircleGeometry(.93, 96), fillMat);
+  [band, disc].forEach(m => { m.rotation.x = -Math.PI / 2; m.renderOrder = 9; m.frustumCulled = false; ring.add(m); });
+  scene.add(ring);
+  const widthCache = new Map();
+  if (import.meta.env.DEV) window.__ring = { ring, ringMat, widthCache };   // 只在本机：核对
+  function previewWidth(a, b) {   // 粗一点的格子量一下宽度（只为画圈，算得快；同一对光道只算一次）
+    const key = a.w.id + a.k + b.w.id + b.k; if (widthCache.has(key)) return widthCache.get(key);
+    const st = VOX * 2, pts = [];
+    for (let x = -.96; x <= .96; x += st) for (let y = st / 2; y <= .96; y += st) for (let z = -.96; z <= .96; z += st) {
+      const p = [x, y, z]; if (p[1] > .005 && x * x + y * y + z * z < .97 * .97 && inBeam(a.w, a.d, p) && inBeam(b.w, b.d, p)) pts.push(p);
+    }
+    let w = 0;
+    if (pts.length > 2) { const m = [0, 0]; pts.forEach(p => { m[0] += p[0] / pts.length; m[1] += p[2] / pts.length; }); pts.forEach(p => { w = Math.max(w, Math.abs(p[0] - m[0]), Math.abs(p[2] - m[1])); }); }
+    widthCache.set(key, w); return w;
+  }
+  function updPreview(dt) {
+    const S = lg.S, sn = S.snap, prev = S.mem;
+    let show = false;
+    if (gesture && sn && prev && prev.w !== sn.w && kindOf(prev.w, sn.w) === 'tier' && !busy && finT < 0) {
+      const cur = { w: sn.w, d: sn.w.dists[sn.k], k: sn.k }, w = previewWidth(prev, cur);
+      if (w > 0) {
+        const top = S.stack[S.stack.length - 1];
+        const y = !top ? 0 : top.kind === 'star' ? top.y + top.h * .8 : top.y + top.h * (1 - NEST);
+        const fits = !top || (top.kind === 'tier' && w <= top.w * 1.12);
+        ring.position.set(0, y + .012, 0); ring.scale.setScalar(w);
+        ringMat.color.setHex(fits ? 0xffd98a : 0xff6a5a); fillMat.color.copy(ringMat.color);
+        show = true;
+      }
+    }
+    ringMat.opacity = approach(ringMat.opacity, show ? .95 : 0, 10, dt); fillMat.opacity = ringMat.opacity * .16;
+    ring.visible = ringMat.opacity > .01;
+  }
+
   // ---------- 镜头 ----------
   const fit = (hw, hh) => { const t2 = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); return Math.max(hh / t2, hw / (t2 * camera.aspect)); };
   const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, shot = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
@@ -347,7 +388,8 @@ export function startCross(opts = {}) {
     sfx.unlock(); if (finT < 0) sfx.music(true, undefined, 4);   // 关卡背景音乐（已经在放就接着放；过关以后不再开）
     if (mode === 'start') { mode = 'intro'; modeT = 0; ui.querySelector('#cx-start').style.opacity = '0'; return; }
     if (mode === 'intro') { if (modeT > 1.5) modeT = Math.max(modeT, INTRO_T - .6); return; }
-    if (busy || finT >= 0) return;
+    if (busy || finT >= 0 || auto) return;
+    touched = true;
     pick.position.copy(camera.position); pick.quaternion.copy(camera.quaternion); pick.updateMatrixWorld();
     // 点到叠起来的那一摞：推倒重来
     if (!snapAt(e, false) && lg.S.stack.length) {
@@ -380,19 +422,46 @@ export function startCross(opts = {}) {
   document.body.appendChild(ui);
   function hintOff() { ui.querySelector('#cx-hint').style.opacity = '0'; }
   // 和前几关一样：左上「重来这一段」（把叠起来的那一摞推倒，雪还回去），右上「提示」由浅到深
-  const TIPS = [
-    '把灯拖到尖顶窗外再松手：两道光交叉的地方会结出玻璃。',
-    '拖着灯时，手指离窗越远，灯就退得越远：光越细，结出的这一层就越小。',
-    '结出的玻璃会一层层往上叠，上层比下层宽就会倒。所以先结最大的一层，再一层比一层小，最后用两扇星窗结出顶上的星星。',
-  ];
-  const tipState = { n: 0, hold: 0 };
-  onTap(ui.querySelector('.sl-tip-x'), () => { tipState.hold = 0; });   // 业主：提示要能手动关
+  const TIPS = ['把灯拖到窗外，松手结一层玻璃', '手指离窗越远，这层越小', '从大到小往上叠，最后用星窗结出星星'];   // 业主 2026-12-07 定稿
+  const tb = tipBox(ui, { tips: () => TIPS, log, skip: { can: () => mode === 'play' && finT < 0 && !auto && !lg.S.done, go: () => startAuto() } });
   onTap(ui.querySelector('.sl-reset'), () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); } });
-  onTap(ui.querySelector('.sl-bulb'), () => {
-    if (tipState.hold > 0 && tipState.n >= TIPS.length) { tipState.hold = 0; return; }
-    tipState.n = Math.min(TIPS.length, tipState.n + 1); tipState.hold = 11; hintOff();
-    ui.querySelector('.sl-tip span').textContent = TIPS[tipState.n - 1]; log.bulb(tipState.n, TIPS[tipState.n - 1]);
-  });
+  onTap(ui.querySelector('.sl-bulb'), hintOff);
+  // 业主（朋友等了半天画面不动，才发现要自己拖）：开演 4 秒没人碰，一个淡淡的指尖从灯笼拖到尖顶窗，示范一次就消失；还没人碰，过一会儿再示范一次
+  const finger = document.createElement('div');
+  finger.style.cssText = 'position:absolute;left:0;top:0;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(circle,rgba(255,250,238,.75) 0 28%,rgba(255,240,210,.22) 52%,transparent 70%);box-shadow:0 0 0 1px rgba(255,240,210,.35)';
+  ui.appendChild(finger);
+  let touched = false, demo = null, demoN = 0;
+  const onScreen = p => { const v = p.clone().project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+  function updDemo(dt) {
+    if (!demo && !touched && !auto && mode === 'play' && finT < 0 && ((demoN === 0 && modeT > 4) || (demoN === 1 && modeT > 20))) { demo = { t: 0 }; demoN++; }
+    if (!demo) return;
+    demo.t += dt;
+    const t = demo.t, a = onScreen(lampPos), b = onScreen(V(WINDOWS[0].c)), u = ease((t - .5) / 1.7);
+    finger.style.transform = `translate(${(a[0] + (b[0] - a[0]) * u).toFixed(1)}px,${(a[1] + (b[1] - a[1]) * u).toFixed(1)}px) scale(${(1 - .12 * Math.min(1, t / .5)).toFixed(3)})`;
+    finger.style.opacity = String(touched ? 0 : Math.min(1, t / .4) * (1 - ease((t - 2.5) / .6)));
+    if (t > 3.1 || touched) { demo = null; finger.style.opacity = '0'; }
+  }
+  // 跳过（提示都看完还过不去）：灯自己去窗外，一层一层结出来——大、中、小，最后两扇星窗结出星星；照常过关、照常转场
+  let auto = null;
+  function startAuto() {
+    const steps = [];
+    if (lg.S.stack.length) steps.push({ topple: true });
+    [0, 1, 2].forEach(k => steps.push({ w: 'triA', k }, { w: 'triB', k }));
+    steps.push({ w: 'starA', k: 0 }, { w: 'starB', k: 0 });
+    auto = { steps, i: 0, t: 0, held: false }; lg.S.mem = null; gesture = false; hintOff();
+  }
+  function stepAuto(dt) {
+    if (!auto || busy) return;
+    auto.t += dt;
+    const s = auto.steps[auto.i];
+    if (!s || lg.S.done) { auto = null; return; }
+    if (s.topple) { lg.topple('poke'); auto.i++; auto.t = 0; return; }
+    if (auto.t < .5) return;
+    if (!auto.held) { const w = WINDOWS.find(x => x.id === s.w); lg.drag(V(w.spots[s.k]).normalize().toArray(), { w, k: s.k }); camMode = 'default'; auto.held = true; auto.t = 0; return; }
+    if (auto.t < 1.1) return;
+    const sn = lg.S.snap; lg.release(); auto.held = false; auto.i++; auto.t = 0;
+    if (sn && !busy) { camMode = 'beam'; camB = { w: sn.w, d: sn.w.dists[sn.k] }; camT = 0; }
+  }
   if (PLAYTEST) ui.querySelector('#cx-pt').onclick = () => showSummary(log);
 
   function resize() {
@@ -418,10 +487,10 @@ export function startCross(opts = {}) {
     if (finT >= 0) finT += dt;
     ext.update(dt, T, { finT });
     modeT += dt;
-    tipState.hold = Math.max(0, tipState.hold - dt);
-    ui.querySelector('.sl-tip').classList.toggle('on', tipState.hold > 0 && finT < 0);
+    tb.update(dt, { show: mode === 'play' && finT < 0 && !auto, stuck: log.sinceState });
     ui.classList.toggle('playing', mode === 'play' && finT < 0);
-    ui.querySelector('.sl-bulb').classList.toggle('glow', mode === 'play' && finT < 0 && modeT > 60 && tipState.n === 0);
+    stepAuto(dt);
+    updDemo(dt);
     if (mode === 'intro') {
       if (!introFx.land && modeT > J_LAND) { introFx.land = 1; sfx.bump(); sfx.step(.35); }
       if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; }
@@ -437,6 +506,7 @@ export function startCross(opts = {}) {
       } else { flash.style.opacity = String(1 - ease(modeT / 1.2)); if (mode !== 'intro' || modeT > 1.3) flash.remove(); }
     }
 
+    updPreview(dt);
     // 灯笼：吸附时跳到窗后的灯位
     const S = lg.S, sn = S.snap;
     const tgt = sn ? V(sn.w.spots[sn.k]) : V(S.lampDir).multiplyScalar(LAMP_R);

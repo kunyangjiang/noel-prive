@@ -1498,6 +1498,13 @@ function floatGreeting(el) {
   };
   step();   // 盒子刚铺满屏幕的这一帧就把 viewBox 换好：等到下一帧再换，中间会有一帧用旧的 viewBox 画在整屏上，字闪一下特别大
 }
+// 整段旅程的最后一屏：窗下淡淡浮出 End
+function showEnd(bottom = '7vh') {
+  if (document.getElementById('the-end')) return;
+  const el = document.createElement('div'); el.id = 'the-end'; el.textContent = 'End';
+  el.style.cssText = `position:fixed;left:0;right:0;bottom:${bottom};z-index:6;text-align:center;pointer-events:none;opacity:0;transition:opacity 2.6s ease;color:#ecd28e;text-shadow:0 0 8px rgba(236,200,120,.5);font:italic 17px Georgia,"Times New Roman",serif;letter-spacing:.3em`;
+  document.body.appendChild(el); requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = '.9'; }));
+}
 // 谢幕结束、回到窗前：字立刻回到玻璃上原来的位置
 function greetingPark() {   /* 飞走的字悄悄放回玻璃上原来的位置（看不见），谢幕好把它画进重新开幕的布景 */
   const el = document.getElementById('greeting-flown'); if (!el || !el.__saved) return null;
@@ -1546,11 +1553,12 @@ function takeSnap() {
   if (PERF) fetch(`http://${location.hostname}:5199/`, { method: 'POST', body: JSON.stringify(diag), keepalive: true }).catch(() => {});
   c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;z-index:3;pointer-events:none';
   document.body.appendChild(c); END.paused = true;
-  import('../../progress.js').then(m => m.markCleared());   // 看到谢幕就算通关一遍：菜单里可以直接选任意一场
+  import('../../progress.js').then(m => { m.markCleared(); m.save('epi', 9); });   // 看到谢幕就算通关一遍：菜单里可以直接选任意一场；菜单高亮跟到「谢幕」
   if (wg) wg.gain.setTargetAtTime(0, ctx.currentTime, .8);
   const back = () => {
     END.paused = false; greetingBack();
-    loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ });   /* 附加层可以在最后加一行署名 */
+    loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ })   /* 附加层可以在最后加一行署名 */
+      .then(x => (x && x.endAfter || new Promise(r => setTimeout(r, 3500))).then(() => showEnd(x && x.endBottom)));   // 业主：朋友不知道这里已经是最后，等了半天——注明 End（附加层有信时，等信看完收回去再出来）
     requestAnimationFrame(() => requestAnimationFrame(() => c.remove()));
     if (wg) wg.gain.setTargetAtTime(.03, ctx.currentTime, 2.5);   // 窗外的风又轻轻回来
   };

@@ -12,6 +12,8 @@ let fallback = 0, hideT = 0, visibleAt = 0, pending = false, guard = 0;
   const l = el(); if (!l || l.classList.contains('off')) return;
   if (e.animationName === 'hp-deer' || (e.animationName === 'ld-in' && l.classList.contains('again'))) { if (!visibleAt) { visibleAt = performance.now(); if (pending) schedule(); } }
 }); }
+// 从菜单跳关时页面一打开就是 .again（不放耳机提示）：淡入只有 0.35 秒，可能这个脚本还没加载完就已经淡入完了
+{ const l0 = el(); if (l0?.classList.contains('again') && !l0.classList.contains('off')) { const a = l0.getAnimations?.().find(x => x.animationName === 'ld-in'); if (!a || a.playState === 'finished') visibleAt = performance.now(); } }
 function schedule() {
   const l = el(); if (!l) return;
   pending = false; clearTimeout(guard);

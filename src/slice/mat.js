@@ -165,7 +165,9 @@ export function glassMaterial() {
         vec2 uv = vec2(atan(vLP.x, vLP.z) * 1.6, vLP.y * 2.4);
         float fr = fbm(uv * 3.0) * .7 + fbm(uv * 11.0) * .3;
         float edge = smoothstep(.15, .9, fres * 1.4 + (-vLP.y * .5 + .2));
-        float frost = smoothstep(.35, .62, fr * edge + (-uT) * .45 - .35) * max(-uT, 0.0);
+        // 业主：一变冷玻璃边上就要看得出起霜（原来要冷透了才有）——刚转冷就从边缘长出一圈，越冷越往里
+        float cold = clamp(-uT * 1.6, 0.0, 1.0);
+        float frost = smoothstep(.35, .62, fr * edge + cold * .5 - .22) * cold;
         float veins = smoothstep(.48, .5, fbm(uv * 7.0)) * frost;
         col = mix(col, vec3(.88,.93,1.0), frost * .75); a = max(a, frost * .62 + veins * .2);
         // 暖：雾气，加上会慢慢滑下的水珠

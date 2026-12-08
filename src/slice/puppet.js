@@ -3,6 +3,7 @@
 // 最后一段完成，影子鹿跳进雪景球，镜头跟着推进球里。
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
+import { tipBox } from './tipui.js';
 import { save as saveProgress } from '../progress.js';
 import { attachExtras } from '../extras.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
@@ -42,12 +43,12 @@ export function startPuppet(opts = {}) {
   const dio = buildDio2(); scene.add(dio.group);
   const ext = attachExtras('L2', { THREE, group: dio.group, screen: dio.screenCenter });
 
-  let mode = 'start', modeT = 0, hintN = 0, cut = null, lit = 0, dim = 1;
+  let mode = 'start', modeT = 0, hintN = 0, cut = null, lit = 0, dim = 1, tb = null, playT = 0, said = false;
   const startStage = clamp(opts.stage ?? ((+q.get('stage') || 1) - 1), 0, 2);
   function enterStage(i, keepLamp) {
     lg.setStage(i, keepLamp); saveProgress('L2', i);
     log.begin(i + 1, NAMES[i]);
-    hintN = 0; tipState.key = ''; segDots();
+    hintN = 0; playT = 0; tb && tb.reset(); segDots();
   }
 
   // ---------- 镜头 ----------
@@ -119,15 +120,8 @@ export function startPuppet(opts = {}) {
     <div class="sl-end"><div>第 2 关到这里结束</div><small>下一段：影子落进光里（转场还未接上）</small><button class="sl-again">从头再玩</button>${PLAYTEST ? '<button class="sl-sum">查看试玩记录</button>' : ''}</div>`;
   document.body.appendChild(ui);
   const $ = s => ui.querySelector(s);
-  const tipState = { key: '', n: 0, hold: 0 };
-  onTap($('.sl-tip-x'), () => { tipState.hold = 0; });   // 业主：提示要能手动关
+  tb = tipBox(ui, { tips: () => lg.tips(), log, skip: { can: () => mode === 'play' && lg.skip.can(), go: () => lg.skip.go() } });
   onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.setStage(lg.S.si, true); } });
-  onTap($('.sl-bulb'), () => {
-    const list = lg.tips(); if (list[0] !== tipState.key) { tipState.key = list[0]; tipState.n = 0; }
-    if (tipState.hold > 0 && tipState.n >= list.length) { tipState.hold = 0; return; }
-    tipState.n = Math.min(list.length, tipState.n + 1); tipState.hold = 11;
-    $('.sl-tip span').textContent = list[tipState.n - 1]; log.bulb(tipState.n, list[tipState.n - 1]);
-  });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); mode = 'play'; modeT = 0; dim = 1; enterStage(0, false); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);
@@ -248,9 +242,10 @@ export function startPuppet(opts = {}) {
     if (lg.deer.moving && mode === 'play') { stepT += dt; if (stepT > .3) { stepT = 0; sfx.step(.2); } }
 
     // ---- 提示卡 ----
-    tipState.hold = Math.max(0, tipState.hold - dt);
-    $('.sl-tip').classList.toggle('on', tipState.hold > 0);
-    $('.sl-bulb').classList.toggle('glow', hintN >= 1);
+    // 业主（朋友问"为啥鹿只能在影子里走"）：第一段开演 10 秒还没过，不等灯泡，直接说一句
+    if (mode === 'play') playT += dt;
+    if (!said && mode === 'play' && lg.S.si === 0 && playT > 10 && !lg.S.stageDone) { said = true; tb.say(); }
+    tb.update(dt, { show: mode === 'play', stuck: log.sinceState });
     ui.classList.toggle('playing', mode === 'play');
 
     renderer.render(scene, camera);

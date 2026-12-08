@@ -41,7 +41,7 @@ export function createLogic3({ log, fx }) {
     const dd = Math.hypot(L.x - C.x, L.y - C.y);
     if (dd < R + 20) { L.x = C.x + (L.x - C.x) / dd * (R + 20); L.y = C.y + (L.y - C.y) / dd * (R + 20); }
     const sky = skyOf(L);
-    const T0 = S.T; S.T = approach(S.T, tempOf(sky.d), 1.3, dt);
+    const T0 = S.T; S.T = approach(S.T, tempOf(sky.d), tempOf(sky.d) < S.T ? 1.9 : 1.3, dt);   // 变冷快一点（变暖不变）
     if (T0 <= .3 && S.T > .3) log.state('球里变暖');
     if (T0 >= -.3 && S.T < -.3) log.state('球里变冷');
     if (sky.up !== upPrev) { if (upPrev !== null) log.state(sky.up ? '日月升起' : '天黑'); upPrev = sky.up; }
@@ -54,9 +54,9 @@ export function createLogic3({ log, fx }) {
       const m = Math.min(S.snow, dt * .4); S.snow -= m; S.water = Math.min(1, S.water + m * 1.05); S.trickle = 1; S.melting += 1;
       once('snowmelt', '坡上的雪化成水，流进沟里');
     } else S.trickle = Math.max(0, S.trickle - dt);
-    if (cold && S.water > .8 && S.gIce < 1) { const a = S.gIce; S.gIce = Math.min(1, S.gIce + dt / 1.6); S.freezing += 1; if (a < 1 && S.gIce >= 1) { log.state('沟里的水结冰'); fx.freezeDone(); } }
+    if (cold && S.water > .8 && S.gIce < 1) { const a = S.gIce; S.gIce = Math.min(1, S.gIce + dt / 1.2); S.freezing += 1; if (a < 1 && S.gIce >= 1) { log.state('沟里的水结冰'); fx.freezeDone(); } }
     if (warm && S.gIce > 0) { const a = S.gIce; S.gIce = Math.max(0, S.gIce - dt / 1.2); if (a >= 1 && S.gIce < 1) log.state('沟里的冰化了'); }
-    if (cold && S.pIce < 1) { const a = S.pIce; S.pIce = Math.min(1, S.pIce + dt / 1.6); S.freezing += 1; if (a < 1 && S.pIce >= 1) { log.state('湖面结冰'); fx.freezeDone(); } }
+    if (cold && S.pIce < 1) { const a = S.pIce; S.pIce = Math.min(1, S.pIce + dt / 1.2); S.freezing += 1; if (a < 1 && S.pIce >= 1) { log.state('湖面结冰'); fx.freezeDone(); } }
     if (warm && S.pIce > 0) { const a = S.pIce; S.pIce = Math.max(0, S.pIce - dt / 1.2); if (a >= 1 && S.pIce < 1) log.state('湖面的冰化了'); }
 
     // 鹿
@@ -84,15 +84,16 @@ export function createLogic3({ log, fx }) {
     } else { S.done = true; log.state('鹿过了冰湖，到了对岸'); }
   }
 
-  function tips() {
-    const base = '灯笼在球外的哪一边，球里的太阳（夜里是月亮）就在哪一边；灯靠近是暖，拿远是冷。';
-    if (S.drift > .12) return [base, '石檐下的雪堆要暖光从右侧斜着照进去：太高被石檐挡住，太低被松树挡住。', '把灯放在球的右上方，斜着大约三四十度，尽量贴近球。'];
+  function tips() {   // 业主 2026-12-07 定稿：短、只说怎么做
+    if (S.drift > .12) return ['灯近是暖，灯远是冷', '雪堆要从右上方斜着晒', '灯放在球的右上方，贴近一点'];
     if (S.gIce < 1) {
-      if (S.water < .8) return ['沟里是干的，光变冷也结不出冰。得先让坡上的雪化成水，流进沟里。', '把灯放在球的正上方、靠近（暖），晒化坡上的雪。'];
-      return ['沟里有水了。', '把灯拿远，让球里变冷，沟里的水会结冰。'];
+      if (S.water < .8) return ['先把坡上的雪晒化', '灯放在球的正上方，贴近'];
+      return ['有水了，现在要冷', '把灯拿远，等它结冰'];
     }
-    return ['湖要冻着，鹿才能过；可夜里鹿只走月光照到的地方。', '把灯拿远（冷），并放在球的正上方：月亮在头顶时，松树的影子才不会盖住湖面。'];
+    return ['湖要冻住，还要有月光', '灯拿远，放在球的正上方'];
   }
+  // 跳过这一段（提示都看完还过不去）：直接接上本来过关以后的转场
+  const skip = { can: () => !S.done, go() { S.done = true; log.state('跳过这一段'); } };
 
-  return { L, S, deer, update, tips, surf, passable, lit: (x, y) => S.sky && lit(x, y, S.sky) };
+  return { L, S, deer, update, tips, skip, surf, passable, lit: (x, y) => S.sky && lit(x, y, S.sky) };
 }

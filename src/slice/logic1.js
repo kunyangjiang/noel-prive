@@ -186,15 +186,20 @@ export function createLogic1({ log, fx = {} }) {
     } else S.glint = 1;
   }
 
-  function tips() {
-    if (S.phase === 'globe') return ['窗帘开了。把灯笼拿到窗台上的雪景球旁边，看看会发生什么。', '灯笼靠近一点，停一停，让灯的暖意把霜化开。'];
-    if (!L.lit) return ['点一下灯笼。'];
-    return [
-      '你只能移动灯光。鸟怕灯，会飞去离灯最远、又不靠近猫的地方。',
-      '鸟想落到右下角的拉环上拉开窗帘，可猫守在旁边。把灯放低，猫会一路跟着地上的光斑走，光斑停下它就扑上去。',
-      '把猫引到左边，再把灯拿高，猫就在那儿睡着了；然后把灯移到鸟旁边吓一吓它，鸟就会落到拉环上。',
-    ];
+  function tips() {   // 业主 2026-12-07 定稿：短、只说怎么做
+    if (S.phase === 'globe') return ['把灯笼拿到雪景球旁边', '靠近一点，停一停'];
+    if (!L.lit) return ['点一下灯笼'];
+    return ['鸟怕灯，猫追光斑', '灯放低，把猫引到左边', '灯拿高猫就睡了，再拿灯吓鸟，它会落到拉环上'];
   }
+  // 跳过这一段（提示都看完还过不去）：鸟自己飞到拉环上拉开窗帘；雪景球那一步，霜自己化开——照常往下演
+  const skip = {
+    can: () => L.lit && ((S.phase === 'room' && S.pull === 0 && !(bird.fly && bird.fly.target === RING)) || (S.phase === 'globe' && !S.finished)),
+    go() {
+      if (S.phase === 'room') { bird.fly = { from: { x: bird.x, y: bird.y }, to: perch[RING], via: null, u: 0, dur: 1.6, target: RING }; bird.mode = 'fly'; bird.cool = 0; F('wings')(.7); }
+      else if (S.frost >= .45) { S.frost = .44; log.state('球上的霜化开'); F('frost')(); }
+    },
+  };
+
 
   function reset() {
     Object.assign(L, { x: 195, y: 430, tx: 195, ty: 430 });
@@ -203,5 +208,5 @@ export function createLogic1({ log, fx = {} }) {
     if (S.phase === 'room') Object.assign(S, { ringA: 0, ringV: 0, pull: 0, curtain: 0 });
   }
 
-  return { L, cat, bird, S, perch, light, update, hint, tips, reset };
+  return { L, cat, bird, S, perch, light, update, hint, tips, reset, skip };
 }

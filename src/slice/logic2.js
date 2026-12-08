@@ -88,7 +88,7 @@ export function createLogic2({ log, fx = {} }) {
     S.si = i; S.def = stageDef(i);
     if (!keepLamp) { L.x = L.tx = S.def.lamp[0]; L.y = L.ty = S.def.lamp[1]; }
     Object.assign(deer, { x: S.def.start, max: S.def.start, logged: S.def.start, fade: 1, hop: null, hy: 0, flee: false, why: '', jump: 0 });
-    S.fig = 0; S.heat = 0; S.rot = 0; S.armed = true; S.cut = 0; S.finale = 0; S.stageDone = false; S.done = false;
+    S.fig = 0; S.heat = 0; S.rot = 0; S.armed = true; S.cut = 0; S.finale = 0; S.stageDone = false; S.done = false; S.skip = false;
     log.state('第 ' + (i + 1) + ' 段开始');
   }
 
@@ -123,7 +123,7 @@ export function createLogic2({ log, fx = {} }) {
     const occ = occluders(); samples = [];
     for (let x = 20; x <= 370; x += 2) samples.push(darkAt(x, occ));
   }
-  const dark = x => samples[Math.round((clamp(x, 20, 370) - 20) / 2)];
+  const dark = x => S.skip || samples[Math.round((clamp(x, 20, 370) - 20) / 2)];
 
   // hold：过场中只让灯滑动、不推进规则（换景时幕是暗的，鹿不该在暗里被照散）
   function update(dt, { hold = false } = {}) {
@@ -174,19 +174,21 @@ export function createLogic2({ log, fx = {} }) {
     deer.flee = false;
     const can = dark(deer.x + 4);
     if (!can && deer.x < S.def.goal) { for (let d = 4; d <= HOP + 4; d += 2) if (dark(deer.x + 4 + d)) { deer.hop = { a: deer.x, b: deer.x + 8 + d, u: 0 }; call('hop'); break; } }
-    if (can && deer.x < S.def.goal) { deer.face = 1; deer.x += 38 * dt; deer.walk += dt * 9; deer.moving = true; deer.why = ''; }
+    if (can && deer.x < S.def.goal) { deer.face = 1; deer.x += (S.skip ? 60 : 38) * dt; deer.walk += dt * 9; deer.moving = true; deer.why = ''; }
     else if (!can && !deer.hop) { deer.look = Math.max(deer.look, .3); if (deer.why !== 'light') { deer.why = 'light'; log.attempt('鹿停下：前面是光'); } }
     if (deer.x > deer.max) deer.max = deer.x;
     if (deer.max - deer.logged > 30) { deer.logged = deer.max; log.state('鹿走到 ' + Math.round(deer.max)); }
     if (deer.x >= S.def.goal) { log.state('第 ' + (S.si + 1) + ' 段完成'); S.stageDone = true; if (S.si === 2) S.done = true; call('stageDone', S.si); }
   }
 
-  function tips() {
-    if (S.si === 0) return ['鹿是皮影，只能走在影子里，整只鹿都得被影子盖住。', '影子大不大，看东西离灯多近，不看东西本身多大：把灯贴到杆顶那颗星星的正上方，它的影子能盖满整段路。'];
-    if (S.si === 1) return ['一招不够：长长的影子和放大的影子，要接起来用。', '先把灯放到左边最低处，鹿会走到桥边；再把灯贴到那颗挂球的上方，它放大的影子从桥一直接到终点。'];
-    return ['灯是热的：灯靠近风车，热气会推着它转，每转一格换一个剪影。', '灯一直贴着，它就一直转。转到最高的冷杉时，把灯拉到最左边、放到最低，冷杉长长的影子能铺到终点。'];
+  function tips() {   // 业主 2026-12-07 定稿：短、只说怎么做
+    if (S.si === 0) return ['鹿是皮影，只能踩着影子走', '灯越贴近东西，影子越大', '把灯贴到杆顶星星的正上方'];
+    if (S.si === 1) return ['一个影子不够长，要接两个', '先把灯放到左下角，等鹿走到桥边', '再把灯贴到挂球正上方'];
+    return ['灯的热气能让风车转', '转到最高的冷杉时停下', '把灯拉到最左、最低'];
   }
+  // 跳过这一段（提示都看完还过不去）：鹿不再怕光，自己走到终点，照常接下一段
+  const skip = { can: () => !S.stageDone && !S.done && !S.skip, go() { S.skip = true; deer.fade = 1; deer.hop = null; deer.hy = 0; log.state('跳过这一段'); } };
 
   setStage(0);
-  return { L, S, deer, update, tips, setStage, occluders, dark: x => dark(x), figScale };
+  return { L, S, deer, update, tips, setStage, occluders, dark: x => dark(x), figScale, skip };
 }

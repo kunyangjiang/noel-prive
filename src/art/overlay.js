@@ -179,11 +179,12 @@ export function createCandleFlames(svg, candles) {
     const halo = el(fg, 'ellipse', { cx: 0, cy: -2.6, rx: 4.2, ry: 6.5, fill: '#f3c77a', opacity: 0 });
     const f = el(fg, 'path', { d: FLAME, fill: '#fff2d0', opacity: 0 });
     return {
-      update(level, flick) {
+      // wait：还没点的蜡烛，烛芯上一点很淡、慢慢起伏的暖光（开场里告诉人"这是要去点的东西"）
+      update(level, flick, wait = 0) {
         const s = .65 * level * (.9 + .2 * flick);
         f.setAttribute('transform', `scale(${(s * 1.05).toFixed(3)},${s.toFixed(3)}) translate(0,-1)`);
         f.setAttribute('opacity', Math.min(1, level * 1.5).toFixed(3));
-        halo.setAttribute('opacity', (level * .55).toFixed(3));
+        halo.setAttribute('opacity', Math.max(level * .55, wait * .42).toFixed(3));
       },
     };
   });

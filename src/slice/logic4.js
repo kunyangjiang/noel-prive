@@ -13,7 +13,7 @@ const GROW = 2.4;   // 雪球每滚一趟最多长这么多：一趟不够撞倒
 
 export function stage(i) {
   const gnd = new Array(N).fill(G0), snow = new Array(N).fill(0), wet = new Array(N).fill(0);
-  const S = { i, gnd, snow, wet, rocks: [], pond: null, start: 50, goal: 330, ball: null, tree: null, crack: null };
+  const S = { i, gnd, snow, wet, rocks: [], shade: null, pond: null, start: 50, goal: 330, ball: null, tree: null, crack: null };
   const each = (a, b, f) => { for (let k = 0; k < N; k++) { const x = colX(k); if (x >= a && x <= b) f(k, x); } };
   if (i === 0) {
     S.goal = 290; // 倒多了的雪会堆在右边的球壁下，终点停在它前面
@@ -25,7 +25,10 @@ export function stage(i) {
     each(300, 346, k => gnd[k] = 494);
     each(150, 214, (k, x) => snow[k] = Math.max(0, 20 * (1 - Math.abs(x - 182) / 32)));
     each(232, 298, (k, x) => snow[k] = 36 * (x - 232) / 66 + 1);
-    S.rocks = [[[146, 470], [228, 470], [228, 530], [222, 530], [222, 478], [146, 478]]];
+    // 石檐：业主（朋友试玩）——原来只盖到 146，檐下的雪看着也像被晒着，想不到"檐下的雪不会黏、能倒下来"；
+    //   而且檐的左头和裂缝之间露着一截，慢慢倒时雪流到那儿被晒黏、卡住，再也倒不进裂缝。檐往左一直伸到裂缝边上，也厚一点
+    S.rocks = [[[116, 466], [228, 466], [228, 530], [222, 530], [222, 478], [116, 478]]];
+    S.shade = [116, 228];   // 檐底下：怎么照都是阴影，雪不会黏
   } else {
     S.start = 46; S.goal = 336;
     each(52, 68, (k, x) => gnd[k] = G0 + 3 * (1 - Math.abs(x - 60) / 8));
@@ -93,7 +96,7 @@ export function createLogic4({ log, fx }) {
     if (!W.holding) W.tiltT = approach(W.tiltT, 0, 1.6, dt);        // 摇篮慢慢摆回水平
     const t0 = W.tilt; W.tilt = approach(W.tilt, W.tiltT, 7, dt); W.tiltVel = (W.tilt - t0) / Math.max(dt, 1e-4);
     const sky = skyOf(L); W.sky = sky;
-    const T0 = W.T; W.T = approach(W.T, tempOf(sky.d), 1.3, dt);
+    const T0 = W.T; W.T = approach(W.T, tempOf(sky.d), tempOf(sky.d) < W.T ? 1.9 : 1.3, dt);   // 变冷快一点（变暖不变）
     if (T0 <= .3 && W.T > .3) log.state('球里变暖'); if (T0 >= -.3 && W.T < -.3) log.state('球里变冷');
     if (W.stageDone || W.done) { W.flow = approach(W.flow, 0, 4, dt); return; }
 
@@ -112,7 +115,7 @@ export function createLogic4({ log, fx }) {
     for (let k = 0; k < N; k++) {
       if (S.snow[k] <= .5) { S.wet[k] = 0; continue; }
       const x = colX(k), y = S.gnd[k] - S.snow[k] - 1;
-      const lit = sky.up && litAt(x, y, ldir, surf, S.rocks, inPoly);
+      const lit = sky.up && !(S.shade && x >= S.shade[0] && x <= S.shade[1]) && litAt(x, y, ldir, surf, S.rocks, inPoly);
       const w0 = S.wet[k];
       if (warm && lit) S.wet[k] = Math.min(1, S.wet[k] + dt / .9);
       else if (cold) S.wet[k] = Math.max(0, S.wet[k] - dt / 2);
@@ -122,7 +125,7 @@ export function createLogic4({ log, fx }) {
     const moved = flow(dt);
     W.flow = approach(W.flow, Math.min(1, moved * 2.5), 6, dt);
     if (Math.abs(W.tilt - lastTiltLog) > .2) { lastTiltLog = W.tilt; log.state('球倾斜'); }
-    if (S.pond) { const a = S.pond.ice; if (cold) S.pond.ice = Math.min(1, a + dt / 1.6); if (warm) S.pond.ice = Math.max(0, a - dt / 1.2); if (a < 1 && S.pond.ice >= 1) { log.state('湖面结冰'); fx.freezeDone(); } if (a >= 1 && S.pond.ice < 1) log.state('湖面化了'); }
+    if (S.pond) { const a = S.pond.ice; if (cold) S.pond.ice = Math.min(1, a + dt / 1.2); if (warm) S.pond.ice = Math.max(0, a - dt / 1.2); if (a < 1 && S.pond.ice >= 1) { log.state('湖面结冰'); fx.freezeDone(); } if (a >= 1 && S.pond.ice < 1) log.state('湖面化了'); }
     const crev = S.gnd.findIndex(v => v > 560);
     if (crev >= 0 && !S.crack) { let full = true; for (let k = 0; k < N; k++) if (S.gnd[k] > 560 && S.gnd[k] - S.snow[k] > G0 + 6) full = false; if (full !== lastFill) { lastFill = full; log.state(full ? '裂缝被雪填平' : '裂缝又空了'); } }
 
@@ -170,14 +173,16 @@ export function createLogic4({ log, fx }) {
     if (deer.x >= S.goal) { W.stageDone = true; log.state('第 4 关第 ' + (S.i + 1) + ' 段完成'); }
   }
 
-  function tips() {
-    if (S.i === 0) return ['鹿被太深的粉雪挡住了。按住球下面的底座左右拖，球会倾斜，干粉雪会往低处流。', '按住底座往右拖住不放，鹿前面的雪堆会流进右边的裂缝，落进去的雪会卡住；雪堆流走后松手就行。'];
-    if (S.i === 1) return ['要往左倒，把中间的雪堆倒进左边的裂缝——可右边通往高台的雪坡也会被一起倒掉。有没有办法让雪坡“粘住”？', '晒暖的羊毛雪会结成一块毡，变黏，倾斜也不会流。把灯贴近球的正上方（靠近 = 暖），等右边雪坡变得灰一些、平一些。中间的雪堆有石檐挡着，晒不到。', '雪坡结成毡、变得灰一些平一些以后，灯别动，按住底座往左拖。'];
-    return ['雪球在左边的浅坑里，滚过粉雪会变大，够大、够快才能撞倒枯树，让树横在裂缝上。', '湖面没冻的话，雪球会沉下去。先把灯拿远让湖结冰，再按住底座往右拖，让雪球冲出去。', '滚一趟只能长大一点。雪球停在树旁边以后，往左拖让它滚回粉雪上，再往右拖滚一次。'];
+  function tips() {   // 业主 2026-12-07 定稿：短、只说怎么做
+    if (S.i === 0) return ['按住底座左右拖，球会倾斜', '往右拖住，等雪堆流进裂缝'];
+    if (S.i === 1) return ['右边的雪坡要先晒黏', '灯贴近球正上方，等雪坡变灰', '再往左拖，把中间的雪堆倒进裂缝'];
+    return ['雪球要滚大、滚快，才撞得倒枯树', '先把灯拿远，让湖结冰', '往右冲一次，再往左拖回来，多滚几次'];
   }
+  // 跳过这一段（提示都看完还过不去）：直接接上本来过关以后的转场
+  const skip = { can: () => !W.stageDone, go() { W.stageDone = true; log.state('跳过这一段'); } };
 
   return {
-    L, W, deer, get S() { return S; }, update, setStage, tips, surf, walkY, idx,
+    L, W, deer, get S() { return S; }, update, setStage, tips, skip, surf, walkY, idx,
     hold(v) { W.holding = true; W.tiltT = clamp(v, -MAXTILT, MAXTILT); }, release() { W.holding = false; },
   };
 }

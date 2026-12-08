@@ -32,6 +32,6 @@ export function previous(p) {
   return { at: ORDER[i - 1], sub: 0 };
 }
 export function goTo(p) {
-  if (p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* 无妨 */ } } else clear();
+  if (p) { try { localStorage.setItem(KEY, JSON.stringify(p)); sessionStorage.setItem('noel-jump', '1'); } catch { /* 无妨 */ } } else clear();   // 跳到某一关：下一次打开不放耳机提示
   location.replace(location.pathname + location.search);   // 带着 ?perf=1 等调试参数（换场后测速不断）
 }
