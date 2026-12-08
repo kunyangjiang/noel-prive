@@ -1498,11 +1498,16 @@ function floatGreeting(el) {
   };
   step();   // 盒子刚铺满屏幕的这一帧就把 viewBox 换好：等到下一帧再换，中间会有一帧用旧的 viewBox 画在整屏上，字闪一下特别大
 }
-// 整段旅程的最后一屏：窗下淡淡浮出 End
-function showEnd(bottom = '7vh') {
+// 整段旅程的最后一屏：淡淡浮出 End
+// 业主（2026-12-08）：原来和 Merry Christmas 在同一高度、字也小，看不清——改到 Merry Christmas 上面一点，字大一些。
+// 位置按玻璃上那行字真正画出来的顶边算（正常版、有附加层时都一样）
+function showEnd(fallback = '7vh') {
   if (document.getElementById('the-end')) return;
+  let bottom = fallback;
+  const g = document.getElementById('greeting');
+  if (g) { const tops = [...g.querySelectorAll('path')].map(p => p.getBoundingClientRect()).filter(r => r.height > 0).map(r => r.top); if (tops.length) bottom = Math.max(8, innerHeight - Math.min(...tops) + 12) + 'px'; }
   const el = document.createElement('div'); el.id = 'the-end'; el.textContent = 'End';
-  el.style.cssText = `position:fixed;left:0;right:0;bottom:${bottom};z-index:6;text-align:center;pointer-events:none;opacity:0;transition:opacity 2.6s ease;color:#ecd28e;text-shadow:0 0 8px rgba(236,200,120,.5);font:italic 17px Georgia,"Times New Roman",serif;letter-spacing:.3em`;
+  el.style.cssText = `position:fixed;left:0;right:0;bottom:${bottom};z-index:6;text-align:center;pointer-events:none;opacity:0;transition:opacity 2.6s ease;color:#ecd28e;text-shadow:0 0 8px rgba(236,200,120,.5);font:italic 22px Georgia,"Times New Roman",serif;letter-spacing:.3em`;
   document.body.appendChild(el); requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = '.9'; }));
 }
 // 谢幕结束、回到窗前：字立刻回到玻璃上原来的位置
