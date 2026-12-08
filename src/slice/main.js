@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { save as saveProgress } from '../progress.js';
 import { ICONS, ICON_BTN, ICON_INK, ICON_GOLD, onTap } from '../icons.js';
 import { tipBox } from './tipui.js';
-import { X, Y, dx, dy, clamp, approach, C } from './geom.js';
+import { X, Y, dx, dy, clamp, approach, C, R } from './geom.js';
 import { buildRoom, buildLantern, buildGlobeShell, buildGlobeInterior, makeFir, FLOOR_Y, SILL_Y } from './world.js';
 import { createLogic3 } from './logic3.js';
 import { createLogic4 } from './logic4.js';
@@ -218,6 +218,12 @@ export function startSlice(opts = {}) {
     const t2 = Math.tan(v / 2);
     // 竖屏：让雪径（±0.95）几乎占满宽度，球的两侧可以稍微出画；横屏：上方留出灯笼的天空
     let dist = Math.max(1.6 / t2, 1.12 / (t2 * a));
+    // 业主（2026-12-08，电脑上玩）：球顶离画面顶太近，灯往正上方举也离球心不够远，本想要月光却成了太阳。
+    // 灯能举到的最高处 ≈ 画面顶往下一点（见 lampBounds）。要保证举到顶时离球心约 300（最冷是 289）：
+    // 不够时球在画面里放低一点、镜头退开一点。竖屏手机本来就够高，不受影响
+    const TOP = 318 / R, room = .9 * .95;
+    let ly0 = .12;
+    if (ly0 + room * t2 * dist < TOP) { ly0 = .26; dist = Math.max(dist, (TOP - ly0) / (room * t2)); }
     const deerX = lg ? X(lg.deer.x) : 0;
     const why = lg && lg.deer.why;
     const focus = why && blockedT > 1.5 ? .2 : 0;
@@ -225,7 +231,7 @@ export function startSlice(opts = {}) {
     // 天幕很远时退开一点。原来过 250 一刀切（×1.04）：天幕正好在 250 上下时镜头会突然一挫（业主 2026-12-07：玻璃球第一段过关后跳一下）；改成 240–260 之间慢慢过渡
     if (sky) { const k = clamp((sky.d - 240) / 20, 0, 1); dist *= 1 + .04 * k * k * (3 - 2 * k); }
     dist *= 1 - focus * .4;
-    let lx = deerX * .1 + (focus ? (deerX + .25 - deerX * .1) * focus : 0), ly = .12 - focus * .2;
+    let lx = deerX * .1 + (focus ? (deerX + .25 - deerX * .1) * focus : 0), ly = ly0 - focus * .2;
     // 毛线球（雪球）滚起来时，镜头推近跟着它，看得清越缠越大的线
     if (ballFocus > .001 && lg && lg.S.ball) {
       const bx = X(lg.S.ball.x);
@@ -625,7 +631,7 @@ export function startSlice(opts = {}) {
     if (lg.deer.moving) { stepT += dt; if (stepT > .32) { stepT = 0; sfx.step(.25); } }
 
     // ---- 提示卡 ----
-    tb.update(dt, { show: mode === 'play' && !trans, stuck: log.sinceState });
+    tb.update(dt, { show: mode === 'play' && !trans });
     ui.classList.toggle('playing', mode === 'play');
 
     // ---- 画 ----

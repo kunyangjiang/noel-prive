@@ -154,7 +154,7 @@ export function startTheatre(opts = {}) {
   function $(s) { return ui.querySelector(s); }
   $('.sl-start').style.background = 'radial-gradient(ellipse at 50% 55%, rgba(6,8,12,.15), rgba(6,8,12,.8))';   // 开场看得见合着的大幕
   const tb = tipBox(ui, { tips: () => lg.tips(), log, skip: { can: () => mode === 'play' && lg.skip.can(), go: () => lg.skip.go() } });
-  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.reset(); } });
+  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.reset(); tb.restart(); } });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   // 从开场的窗穿过来：不再等「轻触，开幕」，那片暖光收进台口，大幕直接拉开
   if (opts.arrive) {
@@ -279,7 +279,7 @@ export function startTheatre(opts = {}) {
     // 纸剧场不放灯笼的火苗声（业主：剧院里没必要，听着像底噪）
 
     // ---- 提示卡 ----
-    tb.update(dt, { show: mode === 'play', stuck: log.sinceState });
+    tb.update(dt, { show: mode === 'play' });
     ui.classList.toggle('playing', mode === 'play');
 
     renderer.render(scene, camera);

@@ -424,7 +424,7 @@ export function startCross(opts = {}) {
   // 和前几关一样：左上「重来这一段」（把叠起来的那一摞推倒，雪还回去），右上「提示」由浅到深
   const TIPS = ['把灯拖到窗外，松手结一层玻璃', '手指离窗越远，这层越小', '从大到小往上叠，最后用星窗结出星星'];   // 业主 2026-12-07 定稿
   const tb = tipBox(ui, { tips: () => TIPS, log, skip: { can: () => mode === 'play' && finT < 0 && !auto && !lg.S.done, go: () => startAuto() } });
-  onTap(ui.querySelector('.sl-reset'), () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); } });
+  onTap(ui.querySelector('.sl-reset'), () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); tb.restart(); } });
   onTap(ui.querySelector('.sl-bulb'), hintOff);
   // 业主（朋友等了半天画面不动，才发现要自己拖）：开演 4 秒没人碰，一个淡淡的指尖从灯笼拖到尖顶窗，示范一次就消失；还没人碰，过一会儿再示范一次
   const finger = document.createElement('div');
@@ -487,7 +487,7 @@ export function startCross(opts = {}) {
     if (finT >= 0) finT += dt;
     ext.update(dt, T, { finT });
     modeT += dt;
-    tb.update(dt, { show: mode === 'play' && finT < 0 && !auto, stuck: log.sinceState });
+    tb.update(dt, { show: mode === 'play' && finT < 0 && !auto });
     ui.classList.toggle('playing', mode === 'play' && finT < 0);
     stepAuto(dt);
     updDemo(dt);

@@ -121,7 +121,7 @@ export function startPuppet(opts = {}) {
   document.body.appendChild(ui);
   const $ = s => ui.querySelector(s);
   tb = tipBox(ui, { tips: () => lg.tips(), log, skip: { can: () => mode === 'play' && lg.skip.can(), go: () => lg.skip.go() } });
-  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.setStage(lg.S.si, true); } });
+  onTap($('.sl-reset'), () => { if (mode === 'play') { log.retry(); lg.setStage(lg.S.si, true); tb.restart(); } });
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   $('.sl-again').onclick = () => { if (mode !== 'end') return; $('.sl-end').classList.remove('on'); mode = 'play'; modeT = 0; dim = 1; enterStage(0, false); };
   if (PLAYTEST && $('.sl-sum')) $('.sl-sum').onclick = () => showSummary(log);
@@ -245,7 +245,7 @@ export function startPuppet(opts = {}) {
     // 业主（朋友问"为啥鹿只能在影子里走"）：第一段开演 10 秒还没过，不等灯泡，直接说一句
     if (mode === 'play') playT += dt;
     if (!said && mode === 'play' && lg.S.si === 0 && playT > 10 && !lg.S.stageDone) { said = true; tb.say(); }
-    tb.update(dt, { show: mode === 'play', stuck: log.sinceState });
+    tb.update(dt, { show: mode === 'play' });
     ui.classList.toggle('playing', mode === 'play');
 
     renderer.render(scene, camera);
