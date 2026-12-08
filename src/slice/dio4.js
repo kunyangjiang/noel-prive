@@ -8,6 +8,7 @@ import { G0, N, colX } from './logic4.js';
 import { createDeer } from './deer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+const approach1 = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 function vnoise(x, z) { const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi; const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf); return (hash(xi, zi) * (1 - u) + hash(xi + 1, zi) * u) * (1 - v) + (hash(xi, zi + 1) * (1 - u) + hash(xi + 1, zi + 1) * u) * v; }
@@ -51,13 +52,37 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       const z = -ZW + 2 * ZW * j / (NZ - 1), i = k * NZ + j;
       const h = S.snow[k], w = S.wet[k];
       const base = Y(S.gnd[k]);
-      const top = h > .25 ? base + (h / 165) * prof(z) + .002 + w * (lumpy[i] - .5) * .012 * Math.min(1, h / 4) : base - .01;
+      // 晒黏的雪：倾斜的时候整块轻轻打颤，但不走（让人看出"它是黏住的"，不是没反应）
+      const sh = w > .5 && h > .25 ? shake * Math.sin(t * 46 + k * 1.7 + j * .9) * .0035 * prof(z) : 0;
+      const top = h > .25 ? base + (h / 165) * prof(z) + .002 + w * (lumpy[i] - .5) * .012 * Math.min(1, h / 4) + sh : base - .01;
       sv[i * 3] = X(colX(k)); sv[i * 3 + 1] = top; sv[i * 3 + 2] = z * (1 + (h > .25 ? 0 : 0));
       wetA[i] = w;
     }
     sg.attributes.position.needsUpdate = true; sg.attributes.aWet.needsUpdate = true; sg.computeVertexNormals();
   }
+  let shake = 0;
   updateSnow(0);
+
+  // 业主（2026-12-08）：很多人不懂"为什么晒了雪就不滑"。原理（雪晒暖了化一点、黏住；冷的是干粉、一斜就滑）要在画面上看得出来：
+  //  ① 刚晒黏的那一刻冒一缕很淡的热气；② 晒黏的雪面上有一颗颗小水珠在闪；③ 倾斜时黏雪整块打颤、只掉几粒，干雪照常整片泻下去
+  const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
+  // 水珠：雪是白的，只加亮看不出来——画成一颗小透镜：亮芯 + 一圈深一点的边
+  const beadTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+    g.beginPath(); g.arc(16, 16, 12, 0, 7); g.fillStyle = 'rgba(70,96,130,.55)'; g.fill();
+    const r = g.createRadialGradient(13, 12, 0, 16, 16, 11); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(225,238,250,.9)'); r.addColorStop(1, 'rgba(150,180,215,.2)');
+    g.beginPath(); g.arc(16, 16, 10, 0, 7); g.fillStyle = r; g.fill(); return new THREE.CanvasTexture(c); })();
+  const BPC = 3, BN = N * BPC, bpos = new Float32Array(BN * 3), bcol = new Float32Array(BN * 4), bz = new Float32Array(BN), bdx = new Float32Array(BN), bph = new Float32Array(BN);
+  for (let i = 0; i < BN; i++) { bz[i] = (hash(i * .73, 1.3) - .5) * ZW * 1.3; bdx[i] = (hash(i * .29, 4.1) - .5) * 3.5; bph[i] = hash(i * .51, 7.7) * 6.28; }
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(bpos, 3)); bg.setAttribute('color', new THREE.BufferAttribute(bcol, 4));
+  const beads = new THREE.Points(bg, new THREE.PointsMaterial({ size: F ? .034 : .028, map: beadTex, vertexColors: true, transparent: true, depthWrite: false }));
+  beads.frustumCulled = false; group.add(beads);
+  const SN = 48, spos = new Float32Array(SN * 3), scol = new Float32Array(SN * 3), svel = new Float32Array(SN * 3), slife = new Float32Array(SN);
+  const stg = new THREE.BufferGeometry(); stg.setAttribute('position', new THREE.BufferAttribute(spos, 3)); stg.setAttribute('color', new THREE.BufferAttribute(scol, 3));
+  const steam = new THREE.Points(stg, new THREE.PointsMaterial({ size: .07, map: dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  steam.frustumCulled = false; group.add(steam);
+  let si = 0;
+  const wisp = (x, y, z) => { const i = si++ % SN; spos[i * 3] = x; spos[i * 3 + 1] = y; spos[i * 3 + 2] = z; svel[i * 3] = (Math.random() - .5) * .02; svel[i * 3 + 1] = .05 + Math.random() * .04; svel[i * 3 + 2] = (Math.random() - .5) * .02; slife[i] = 1; };
+  const prevWet = new Float32Array(N);
 
   // 石檐（4-2）
   S.rocks.forEach(r => {
@@ -121,6 +146,31 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       pvel[i * 3 + 1] -= dt * .5; ppos[i * 3] += pvel[i * 3] * dt; ppos[i * 3 + 1] += pvel[i * 3 + 1] * dt; ppos[i * 3 + 2] += pvel[i * 3 + 2] * dt; plife[i] -= dt * 1.4;
     }
     pg.attributes.position.needsUpdate = true;
+    // 晒黏：热气、水珠、打颤、掉几粒
+    const tilt = lg.W.tilt, down = Math.sign(tilt) || 1;   // 往哪边倾，雪就往哪边滑（和流雪同一个方向）
+    shake = approach1(shake, Math.min(1, Math.abs(lg.W.tiltVel || 0) * .8 + (Math.abs(tilt) > .25 ? .35 : 0)), 8, dt);
+    for (let k = 0; k < N; k++) {
+      const w = S.wet[k], h = S.snow[k];
+      if (prevWet[k] < .5 && w >= .5 && h > 1 && Math.random() < .55) wisp(X(colX(k)), Y(S.gnd[k] - h) + .01, (Math.random() - .5) * .3);
+      prevWet[k] = w;
+      // 黏雪的边上（下坡那一侧是空的或是干雪）偶尔掉下一两粒：看得出它在使劲，但整块不走
+      const nb = k + down;
+      if (w > .5 && h > 2 && Math.abs(tilt) > .3 && nb >= 0 && nb < N && (S.snow[nb] < h * .5 || S.wet[nb] < .5) && Math.random() < dt * 2.5) puff(X(colX(k)), Y(S.gnd[k] - h) + .004, (Math.random() - .5) * .3, down * .12, .05);
+      for (let q = 0; q < BPC; q++) {
+        const i = k * BPC + q, z = bz[i], px = colX(k) + bdx[i];
+        const on = Math.min(1, Math.max(0, (w - .35) / .5)) * (h > 1.5 ? 1 : 0) * prof(z);
+        const tw = .35 + .65 * Math.max(0, Math.sin(t * (1.4 + q * .5) + bph[i])) ** 3;
+        bpos[i * 3] = X(px); bpos[i * 3 + 1] = Y(S.gnd[k]) + (h / 165) * prof(z) + .014;   // 黏雪表面有 ±.006 的起伏：抬高一点，不然水珠埋在雪里 bpos[i * 3 + 2] = z;
+        const c = .75 + .25 * tw; bcol[i * 4] = c; bcol[i * 4 + 1] = c; bcol[i * 4 + 2] = c; bcol[i * 4 + 3] = on * (.55 + .45 * tw);
+      }
+    }
+    bg.attributes.position.needsUpdate = true; bg.attributes.color.needsUpdate = true;
+    for (let i = 0; i < SN; i++) {
+      if (slife[i] <= 0) { scol[i * 3] = scol[i * 3 + 1] = scol[i * 3 + 2] = 0; continue; }
+      slife[i] -= dt / 1.8; spos[i * 3] += svel[i * 3] * dt; spos[i * 3 + 1] += svel[i * 3 + 1] * dt; spos[i * 3 + 2] += svel[i * 3 + 2] * dt;
+      const l = Math.max(0, slife[i]), a = Math.sin(l * Math.PI) * .13; scol[i * 3] = a; scol[i * 3 + 1] = a; scol[i * 3 + 2] = a * 1.02;
+    }
+    stg.attributes.position.needsUpdate = true; stg.attributes.color.needsUpdate = true;
     if (pondM) { const ice = S.pond.ice; pondM.color.set(0x3a6c98).lerp(new THREE.Color(0xbfe0ef), ice); if (F) { pondM.roughness = 1 - ice * .5; pondM.clearcoat = .02 + ice * .98; pondM.clearcoatRoughness = .12; } else pondM.roughness = .1 + ice * .18; pondIce.material.opacity = ice * .55; }
     if (tree) tree.rotation.z = -S.tree.fall * Math.PI / 2 * (1 - .04);
     if (ball && tick) {

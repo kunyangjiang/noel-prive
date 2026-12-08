@@ -1,6 +1,7 @@
 // 第 2 关的画面：皮影戏台。
 // 幕布是一块着色器平面：每个像素朝灯连一条线，被哪件皮影挡住，就染上那件皮影的颜色并变暗（和判定用同一组多边形）。
 // 皮影本身是贴在幕前的平面：彩色半透明的皮子，镂空的花纹和内轮廓是透光的缝；鹿是黑皮子做的，关节能动，下面有两根操纵杆。
+import { FAR_TREE_GLSL } from './farTree.js';
 import * as THREE from 'three';
 import { X, Y } from './geom.js';
 import { SHELF, FIG, MILL } from './logic2.js';
@@ -227,6 +228,7 @@ function buildScreen() {
     fragmentShader: `
       uniform vec4 uE[${MAXE}]; uniform vec4 uO[${MAXO}]; uniform vec4 uOB[${MAXO}]; uniform vec3 uOC[${MAXO}]; uniform int uNO;
       uniform vec2 uLamp, uMill; uniform vec3 uGoal; uniform sampler2D uSl; uniform vec4 uSlR; uniform float uSlA; uniform float uLit, uDim, uTime, uHeat; varying vec2 vD;
+      ${FAR_TREE_GLSL}
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
       bool segHit(vec2 p, vec2 q, vec2 a, vec2 b){
@@ -268,6 +270,8 @@ function buildScreen() {
         // 灯本身透过幕布的一团亮
         float hot = exp(-d * d / (2.0 * 13.0 * 13.0)) * 2.2 + exp(-d * d / (2.0 * 45.0 * 45.0)) * .45;
         col += vec3(1.0, .62, .25) * hot * uLit * uDim * fl;
+        // 远处那棵大树：幕布后面很远的一点光，透过粗布只看得出一棵小树的轮廓和树顶的星（比纸剧场窗外近了一点）
+        col += farTree(vec2(p.x, -p.y), vec2(338.0, -318.0), 46.0, .8 * uDim, uTime);
         // 链子的影子
         float ch = (1.0 - smoothstep(.5, 1.3, abs(p.x - uLamp.x))) * step(p.y, uLamp.y - 14.0) * (.6 + .4 * step(.5, fract(p.y / 5.0)));
         col *= 1.0 - .75 * ch;

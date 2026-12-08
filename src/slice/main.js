@@ -1,5 +1,7 @@
 // 垂直切片入口：?slice（可加 &seg=1..4 直接进某段；&playtest 显示试玩记录）
 // 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头退出球外，灯笼沿窗台走向彩色玻璃钟罩（第 5 关）。
+import { leaveEmber, toScreen } from './ember.js';
+import { showIntro } from './intro.js';
 import * as THREE from 'three';
 import { save as saveProgress } from '../progress.js';
 import { ICONS, ICON_BTN, ICON_INK, ICON_GOLD, onTap } from '../icons.js';
@@ -281,7 +283,7 @@ export function startSlice(opts = {}) {
   }
   cv.addEventListener('pointerdown', e => {
     sfx.unlock(); sfx.music(true, undefined, 3);   // 关卡背景音乐（已经在放就接着放；第几层乐器）
-    if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 350); return; }
+    if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 350); if (segI === 0) showIntro('globe', { delay: 1 }); return; }
     if (mode === 'intro') { if (modeT > .8) { mode = 'play'; modeT = 0; } return; }
     if (mode !== 'play' && mode !== 'end') return;
     try { cv.setPointerCapture(e.pointerId); } catch { /* 指针已经不在了 */ }
@@ -355,19 +357,27 @@ export function startSlice(opts = {}) {
     // 第 4 关内部（落雪换一段）放慢到 6 秒：镜头先跟着鹿，再升到球顶往下看雪落满，最后落到新一段的起点
     trans = { t: 0, next, swapped: false, kind: wool ? 'wool' : 'flurry', T: 6.0, puffs: 0, from: gameShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), deerX: lg ? X(lg.deer.x) : 0, stirred: 0 };
     mode = 'trans'; log.finish(); log.save(); sfx.swell();
+    if (wool) emberToDeer('snow');   // 木雕这一段过完：一小团冷白的火落到鹿身边，球里化雪重来之前收掉
+  }
+  // 过关的那一下，灯笼里分出一小团火落到鹿身边（大树前五团火的其中两团：雪偏冷白、毡偏玫瑰）
+  let ember = null;
+  function emberToDeer(kind) {
+    if (ember) ember.remove();
+    const tv = new THREE.Vector3(), dv = new THREE.Vector3();
+    ember = leaveEmber({ kind, delay: .2, fly: 1.2, from: () => { lantern.group.getWorldPosition(tv); tv.y -= .12; return toScreen(tv, camera, tv); }, to: () => { if (!dio) return null; dio.deer.root.getWorldPosition(dv); dv.y += .1; return toScreen(dv, camera, dv); } });
   }
   // ---------- 交给第 5 关（同一个页面里接着走，声音和试玩记录也接着用） ----------
   let flashEl = null, alive = true;
   function handOff() {
     alive = false; mode = 'gone';
     removeEventListener('resize', resize);
-    ui.remove(); cv.remove();
+    ui.remove(); cv.remove(); if (ember) ember.remove();
     [room.scene, interior.scene, glassScene].forEach(sc => sc.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }));
     renderer.dispose(); renderer.forceContextLoss();   // 立刻交还 WebGL 画布（Safari 不会马上回收）
     log.save();
     import('./cross.js').then(m => m.startCross({ arrive: true, sfx, log, flash: flashEl }));
   }
-  function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); }
+  function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); emberToDeer('felt'); }
 
   // ---------- 主循环 ----------
   function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); interior.fmat.uniforms.uPix.value = renderer.getPixelRatio() * innerHeight / 800; gmat.uniforms.uPix.value = interior.fmat.uniforms.uPix.value; }
@@ -424,7 +434,7 @@ export function startSlice(opts = {}) {
     return out;
   }
   function beginArrive() {
-    mode = 'arrive'; modeT = 0; arrive.on = true; segI === 0 || startSeg(0);
+    mode = 'arrive'; modeT = 0; arrive.on = true; segI === 0 || startSeg(0); showIntro('globe', { delay: 2 });
     $('.sl-start').style.display = 'none';
     arrive.mats = [];
     dio.deer.root.traverse(o => { if (o.isMesh && !arrive.mats.some(m => m.m === o.material)) arrive.mats.push({ m: o.material, c: o.material.color.clone(), r: o.material.roughness, e: o.material.emissive.clone() }); });
@@ -490,6 +500,7 @@ export function startSlice(opts = {}) {
     interior.inner.rotation.z = -tilt; shell.base.rotation.z = -tilt;
     const flurryE = interior.updateFlakes(dt, t, -tiltVel * .5);
     updateGrains(dt, trans ? trans.t : 99);
+    if (ember) ember.update(dt);
 
     // 段落推进
     if (mode === 'play') {
@@ -502,6 +513,7 @@ export function startSlice(opts = {}) {
     } else ballFocus = approach(ballFocus, 0, 1.6, dt);   // 过关以后镜头不再跟雪球
     if (trans) {
       trans.t += dt;
+      if (ember && trans.next >= 0 && trans.t > 2.4) ember.fade(.6);
       if (trans.t > .3 && trans.t < .4) interior.stirFlakes(3);
       if (trans.next >= 0 && trans.t > 2.0 && !trans.stirred) { trans.stirred = 1; interior.stirFlakes(2.6); }   // 换段那一刻雪最密
       if (!trans.swapped && lg) trans.deerX = X(lg.deer.x);

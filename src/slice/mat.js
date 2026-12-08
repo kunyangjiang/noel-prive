@@ -114,7 +114,10 @@ export function feltMaterial({ color = 0xf1ece2, wetAttr = false, fluff = 0, kni
       // 绒边：毛毡的轮廓总有一圈被光透亮的细毛（结了毡的地方弱一些）
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.2);
-          totalEmissiveRadiance += diffuseColor.rgb * rim * .28 * (1.0 - .6 * clamp(vWet, 0.0, 1.0)); }`);
+          totalEmissiveRadiance += diffuseColor.rgb * rim * .28 * (1.0 - .6 * clamp(vWet, 0.0, 1.0)); }`)
+      // 晒黏的雪要一眼看得出：绒光（sheen）在暖光下会把颜色冲白，只调底色不够，在最后的出光上整体压暗、偏一点湿冷的灰蓝
+      .replace('#include <opaque_fragment>', `outgoingLight *= mix(vec3(1.0), vec3(.62, .66, .74), clamp(vWet, 0.0, 1.0));
+        #include <opaque_fragment>`);
   };
   return m;
 }

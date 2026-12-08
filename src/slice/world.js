@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { wood, lacquer, brass, snowMaterial, glassMaterial, backdropMaterial, feltMaterial, toFelt } from './mat.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { FAR_TREE_GLSL } from './farTree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // 手机性能：把一个组里不动、同材质、同投影设置的小零件并成一块（画面不变，绘制次数少很多）。
@@ -48,12 +49,15 @@ export function buildRoom() {
   // 窗：窗外是落雪的夜
   const win = new THREE.Group(); win.position.set(.35, 1.25, -2.85); scene.add(win);
   const outside = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.0), new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uFar: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `uniform float uTime; varying vec2 vUv;
+    fragmentShader: `uniform float uTime, uFar; varying vec2 vUv;
+      ${FAR_TREE_GLSL}
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       void main(){
         vec3 col = mix(vec3(.05,.08,.14), vec3(.012,.02,.045), vUv.y);
+        // 远处那棵大树（第 3 关：比纸剧场窗外近了一截，树尖越过雪景球露出来）
+        col += farTree(vUv * vec2(2.6, 3.0), vec2(.62, .5), 1.3, uFar, uTime);
         float roofs = step(vUv.y, .18 + .05 * step(.5, fract(vUv.x * 3.0 + .2)) + .03 * sin(vUv.x * 20.0));
         col = mix(col, vec3(.10,.12,.16), roofs);
         // 远处一扇亮着的窗

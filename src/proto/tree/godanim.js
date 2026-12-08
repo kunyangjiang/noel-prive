@@ -66,6 +66,20 @@ function ballBridge(ball) {
   FROM.style.transition = 'none'; FROM.style.transformOrigin = `${x0}px ${y0}px`;
   BALL.bg = FROM.animate(bg, { duration: BALL.fly, easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'forwards' });
   BALL.t0 = performance.now();
+  // 光球落定以后大树还没搭好（第一次打开、浏览器没缓存时要等十来秒）：黑里慢慢下起很稀的雪，围着光球飘——
+  //   像屏住呼吸等着，不像在加载。全是合成器上跑的动画，主线程卡着搭场景时也照样在动；大树浮上来时淡掉
+  setTimeout(() => {
+    if (BALL.ready) return;
+    const snow = document.createElement('div'); snow.style.cssText = 'position:absolute;inset:0;opacity:0';
+    layer.insertBefore(snow, el);
+    for (let i = 0; i < 26; i++) {
+      const f = document.createElement('div'), s = 2 + Math.random() * 3.2, x = Math.random() * W, dur = 9000 + Math.random() * 7000, sway = (Math.random() - .5) * 60;
+      f.style.cssText = `position:absolute;left:${x.toFixed(0)}px;top:0;width:${s.toFixed(1)}px;height:${s.toFixed(1)}px;border-radius:50%;background:rgba(255,246,230,${(.35 + Math.random() * .4).toFixed(2)});will-change:transform`;
+      f.animate([{ transform: `translate(0,-20px)` }, { transform: `translate(${(sway * .6).toFixed(0)}px,${(H * .5).toFixed(0)}px)` }, { transform: `translate(${sway.toFixed(0)}px,${(H + 20).toFixed(0)}px)` }], { duration: dur, delay: -Math.random() * dur, iterations: Infinity, easing: 'linear' });
+      snow.appendChild(f);
+    }
+    BALL.snow = snow; snow.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 2600, easing: 'ease-out', fill: 'forwards' });
+  }, BALL.fly + 400);
 }
 if (JOURNEY) {
   cover = document.createElement('div');
@@ -1609,6 +1623,7 @@ if (JOURNEY) (async () => {
   if (ctx.state === 'running') windPrologue();
   if (FROM) {   // 大树浮上来，盖住暖光（或直接盖住第 5 关的最后一帧）；完全盖住以后第 5 关交还画布
     if (BRIDGE === 'ball') {   // 光球飞到六成多时窗前悄悄浮上来（在光球后面）；光球落定后化进煤油灯的灯光里。序幕的钟从窗前浮上来时起走
+      BALL.ready = true; if (BALL.snow) BALL.snow.animate([{ opacity: getComputedStyle(BALL.snow).opacity }, { opacity: 0 }], { duration: 2200, easing: 'ease-in', fill: 'forwards' });
       const at = BALL.fly * .62 - (performance.now() - BALL.t0); if (at > 0) await sleep(at);
       clock.wall0 = performance.now() / 1000; clock.from = -PRO;
       await frames(); const cv = renderer.domElement; cv.style.zIndex = '5'; cv.style.transition = 'opacity 2.2s ease'; cv.style.opacity = '1';

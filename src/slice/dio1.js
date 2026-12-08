@@ -315,6 +315,15 @@ function buildSky() {
         g.beginPath(); pts.forEach(([x, y], i) => i ? g.bezierCurveTo(...x, ...y) : g.moveTo(x, y)); g.strokeStyle = edge; g.lineWidth = .5; g.stroke();
       };
       ridge([[60, 318], [[90, 300, 120, 296], [150, 308, 150, 308]], [[178, 318, 208, 290], [240, 298, 240, 298]], [[270, 304, 300, 286], [330, 300, 330, 300]]], lin(g, 0, 286, 0, 340, [[0, '#33507a'], [1, '#2a4268']]), 'rgba(200,220,245,.16)');
+      // 远处那棵大树：第一次露面，只是远山之间一点暖光和一颗小星（一关比一关近，最后真的走到它跟前）
+      { const tx = 146, ty = 329, th = 28; let s2 = 11; const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;   // 自己的随机数：不打乱后面村子、树的摆位
+        const hz = g.createRadialGradient(tx, ty - 8, 0, tx, ty - 8, 22); hz.addColorStop(0, 'rgba(255,196,110,.30)'); hz.addColorStop(1, 'rgba(255,196,110,0)');
+        g.fillStyle = hz; g.fillRect(tx - 24, ty - 32, 48, 44);
+        g.fillStyle = 'rgba(214,160,86,.55)';
+        for (let k = 0; k < 4; k++) { const y0 = ty - th * k / 4, y1 = ty - th * (k + 1.3) / 4, hw = 5.2 * (1 - k / 4.4); P(g, [[tx, Math.max(y1, ty - th)], [tx + hw, y0], [tx - hw, y0]]); g.fill(); }
+        for (let i = 0; i < 16; i++) { const v = r2(), y = ty - v * th * .92, hw = 5 * (1 - v) * (r2() * 2 - 1); g.fillStyle = `rgba(255,226,160,${.5 + r2() * .5})`; g.beginPath(); g.arc(tx + hw, y, .45, 0, 7); g.fill(); }
+        const sy = ty - th - 1.5; g.fillStyle = '#fff1cc'; g.beginPath(); g.arc(tx, sy, 1.1, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(255,236,190,.7)'; g.lineWidth = .3; g.beginPath(); g.moveTo(tx - 4, sy); g.lineTo(tx + 4, sy); g.moveTo(tx, sy - 4); g.lineTo(tx, sy + 4); g.stroke(); }
       ridge([[60, 334], [[110, 318, 150, 330], [195, 322, 195, 322]], [[240, 314, 280, 330], [330, 318, 330, 318]]], lin(g, 0, 314, 0, 350, [[0, '#4a6890'], [1, '#3a5680']]), 'rgba(220,232,250,.2)');
       // 山脚一排很远的小树（剪影）
       g.fillStyle = '#28406a';
