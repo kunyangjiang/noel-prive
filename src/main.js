@@ -324,14 +324,16 @@ function beginAway() {
 function updateAway(dt) {
   const a = away; a.t += dt; const t = a.t;
   // 第 1 关在门后停在入场的第一帧，等门完全打开才开演（不和开门同时动）
-  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true, held: theatreHeld, ctx: audio.ctx }); a.ready = true; }); }
+  if (t > .9 && !a.started) { a.started = true; theatreP.then(m => { m.startTheatre({ arrive: true, keepStage: true, held: theatreHeld, ctx: audio.ctx }); const tc = document.querySelector('.sl-cv'); if (tc) tc.style.opacity = '0'; a.ready = true; }); }   // 业主（2026-12-08）：电脑上窗两边露出空白，第 1 关的画布在门开之前就从两边透出来、闪一下——门开始开时再淡进来
   if (a.ready && t > 1.3 && !a.req) { a.req = true; doorReq = 'open'; }
 }
 async function doDoors(kind) {
   const snap = await snapshot();
   if (kind === 'open') {
     stage.style.zIndex = '2'; stage.style.pointerEvents = 'none';
+    { const tc = document.querySelector('.sl-cv'); if (tc) { tc.style.transition = 'opacity 1.6s ease'; requestAnimationFrame(() => { tc.style.opacity = '1'; }); } }   // 第 1 关随门打开淡进来（手机上窗占满屏幕，看不出区别）
     finale.open(snap, { figure: false, onOpen: () => { theatreHeld.go = true; }, onDone: () => {
+      { const tc = document.querySelector('.sl-cv'); if (tc) { tc.style.transition = ''; tc.style.opacity = ''; } }
       finale.reset(); stage.style.display = 'none'; stage.style.zIndex = ''; stage.style.pointerEvents = '';
       canvas.style.display = ''; over.style.display = '';
       away = null; phase = 'gone'; paused = true; audio.setLevel(0);
