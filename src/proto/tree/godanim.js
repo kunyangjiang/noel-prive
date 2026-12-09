@@ -1515,13 +1515,13 @@ function floatGreeting(el) {
 // 整段旅程的最后一屏：淡淡浮出 End
 // 业主（2026-12-08）：原来和 Merry Christmas 在同一高度、字也小，看不清——改到 Merry Christmas 上面一点，字大一些。
 // 位置按玻璃上那行字真正画出来的顶边算（正常版、有附加层时都一样）
-function showEnd(fallback = '7vh') {
+function showEnd(fallback = '7vh', fade = 2.6) {
   if (document.getElementById('the-end')) return;
   let bottom = fallback;
   const g = document.getElementById('greeting');
   if (g) { const tops = [...g.querySelectorAll('path')].map(p => p.getBoundingClientRect()).filter(r => r.height > 0).map(r => r.top); if (tops.length) bottom = Math.max(8, innerHeight - Math.min(...tops) + 12) + 'px'; }
   const el = document.createElement('div'); el.id = 'the-end'; el.textContent = 'End';
-  el.style.cssText = `position:fixed;left:0;right:0;bottom:${bottom};z-index:6;text-align:center;pointer-events:none;opacity:0;transition:opacity 2.6s ease;color:#ecd28e;text-shadow:0 0 8px rgba(236,200,120,.5);font:italic 22px Georgia,"Times New Roman",serif;letter-spacing:.3em`;
+  el.style.cssText = `position:fixed;left:0;right:0;bottom:${bottom};z-index:6;text-align:center;pointer-events:none;opacity:0;transition:opacity ${fade}s ease;color:#ecd28e;text-shadow:0 0 8px rgba(236,200,120,.5);font:italic 22px Georgia,"Times New Roman",serif;letter-spacing:.3em`;
   document.body.appendChild(el); requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = '.9'; }));
 }
 // 谢幕结束、回到窗前：字立刻回到玻璃上原来的位置
@@ -1571,13 +1571,13 @@ function takeSnap() {
   diag.ms = Math.round(performance.now() - t0); window.__snapDiag = diag;
   if (PERF) fetch(`http://${location.hostname}:5199/`, { method: 'POST', body: JSON.stringify(diag), keepalive: true }).catch(() => {});
   c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;z-index:3;pointer-events:none';
-  document.body.appendChild(c); END.paused = true;
+  document.body.appendChild(c); holdScene(true);   // 谢幕期间窗前这一幕的时间也停住：回来时接着这一帧往下走（原来时间一直在走，回来第一帧雪和镜头一下跳过整段谢幕的时间，画面抽一下）
   import('../../progress.js').then(m => { m.markCleared(); m.save('epi', 9); });   // 看到谢幕就算通关一遍：菜单里可以直接选任意一场；菜单高亮跟到「谢幕」
   if (wg) wg.gain.setTargetAtTime(0, ctx.currentTime, .8);
   const back = () => {
-    END.paused = false; greetingBack();
+    holdScene(false); greetingBack();
     loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ })   /* 附加层可以在最后加一行署名 */
-      .then(x => (x && x.endAfter || new Promise(r => setTimeout(r, 3500))).then(() => showEnd(x && x.endBottom)));   // 业主：朋友不知道这里已经是最后，等了半天——注明 End（附加层有信时，等信看完收回去再出来）
+      .then(x => x && x.endAfter ? x.endAfter.then(() => showEnd(x.endBottom)) : new Promise(r => setTimeout(r, 1200)).then(() => showEnd(x && x.endBottom, 1.6)));   // 业主：朋友不知道这里已经是最后，等了半天——注明 End（附加层有信时，等信看完收回去再出来）。业主（2026-12-08）：正常版 End 出来太晚 → 回到窗前 1.2 秒就出（原来 3.5 秒）、1.6 秒淡入（原来 2.6）；有信时照旧
     requestAnimationFrame(() => requestAnimationFrame(() => c.remove()));
     if (wg) wg.gain.setTargetAtTime(.03, ctx.currentTime, 2.5);   // 窗外的风又轻轻回来
   };
@@ -1597,7 +1597,7 @@ function curtainOnly() {
   })));
   if (import.meta.env.DEV && opts.finalOnly) {   // 开发时的 ?letter：不谢幕，直接是谢幕之后回到窗前的样子
     loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ })
-      .then(x => (x && x.endAfter || new Promise(r => setTimeout(r, 3500))).then(() => showEnd()));   // 和真正的结尾一样出 End，方便本机预览
+      .then(x => (x && x.endAfter || new Promise(r => setTimeout(r, 1200))).then(() => showEnd()));   // 和真正的结尾一样出 End，方便本机预览
     return;
   }   // 开发时的 ?letter：不谢幕，直接是谢幕之后回到窗前的样子
   const el = document.createElement('div');
