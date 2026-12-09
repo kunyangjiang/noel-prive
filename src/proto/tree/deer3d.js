@@ -37,44 +37,79 @@ export function buildDeer({ envMap = null, quality = 2 } = {}) {
     g.position.copy(a); return g;
   };
 
+  // 放样：沿 x-y 平面里的一条曲线，一圈一圈的椭圆连成一整块光滑的形体（不再是几个球拼起来）。
+  // ra：曲线平面内、垂直于走向的半径；rb：侧向（z）的半径；两个数组和控制点一一对应，中间平滑插值。
+  // cap：两头 1 = 收成圆头，0 = 平底（蹄底）。under：下半圈的半径比例；pinch：上窄下宽（背脊窄、肚子宽）
+  const crv = (arr, t) => { const f = t * (arr.length - 1), i = Math.min(arr.length - 2, Math.floor(f)), u = f - i;
+    const p0 = arr[Math.max(0, i - 1)], p1 = arr[i], p2 = arr[i + 1], p3 = arr[Math.min(arr.length - 1, i + 2)];
+    return .5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u); };
+  const loft = (pts, ra, rb, mat = bronze, { n = 24, m = 14, cap0 = 1, cap1 = 1, z = 0, under = 1, pinch = 0 } = {}) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map(p => V(p[0], p[1], 0)), false, 'centripetal');
+    const N = S(n), M = S(m), K = 4, rings = [];
+    for (let k = 0; k <= N; k++) { const t = k / N; rings.push({ P: curve.getPoint(t), T: curve.getTangent(t).normalize(), a: crv(ra, t), b: crv(rb, t), s: 1 }); }
+    const dome = (r, sign, list) => { for (let k = 1; k < K; k++) { const ph = k / K * Math.PI / 2, e = Math.min(r.a, r.b);
+      list.push({ P: r.P.clone().addScaledVector(r.T, sign * e * Math.sin(ph)), T: r.T, a: r.a * Math.cos(ph), b: r.b * Math.cos(ph) }); } };
+    const head0 = [], tail1 = [];
+    if (cap0) { dome(rings[0], -1, head0); head0.reverse(); }
+    if (cap1) dome(rings[N], 1, tail1);
+    const all = [...head0, ...rings, ...tail1], pos = [], idx = [];
+    for (const r of all) { const nx = -r.T.y, ny = r.T.x;
+      for (let j = 0; j < M; j++) { const th = j / M * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th), a = r.a * (c < 0 ? under : 1);
+        pos.push(r.P.x + nx * a * c, r.P.y + ny * a * c, z + r.b * sn * (1 - pinch * c)); } }
+    for (let k = 0; k < all.length - 1; k++) for (let j = 0; j < M; j++) { const a = k * M + j, b = k * M + (j + 1) % M, c = a + M, d = b + M; idx.push(a, b, c, b, d, c); }
+    // 两头：圆头收到一个尖上，平底收到中心
+    const endCap = (r, ring, out, flip) => { const ci = pos.length / 3; const e = Math.min(r.a, r.b) * (out ? 1 : 0);
+      pos.push(r.P.x + r.T.x * e * flip, r.P.y + r.T.y * e * flip, z);
+      for (let j = 0; j < M; j++) { const a = ring * M + j, b = ring * M + (j + 1) % M; if (flip > 0) idx.push(a, b, ci); else idx.push(a, ci, b); } };
+    endCap(all[0], 0, cap0, -1); endCap(all[all.length - 1], all.length - 1, cap1, 1);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return new THREE.Mesh(g, mat);
+  };
+
   const body = new THREE.Group(); root.add(body);
-  // 躯干：前高后略低的长卵形，胸深、腹收
-  const torso = ell(.44, .19, .15); torso.position.set(0, 1.08, 0); body.add(torso);
-  const chest = ell(.2, .22, .155); chest.position.set(.26, 1.08, 0); body.add(chest);
-  const belly = ell(.26, .1, .12); belly.position.set(-.02, .95, 0); body.add(belly);
-  const rump = ell(.19, .2, .16); rump.position.set(-.3, 1.1, 0); body.add(rump);
-  const bib = ell(.08, .13, .1, pale); bib.position.set(.4, 1.04, 0); body.add(bib);
-  const tail = ell(.05, .1, .04, pale); tail.position.set(-.48, 1.2, 0); tail.rotation.z = .55; body.add(tail);
+  // 业主（2026-12-09）：胸口奇怪——前腿往前迈时，腿的上端从胸前顶出来一个包。胸前原来收得太快又圆回来，成了一个鼓包；现在躯干在胸前停在一整圈上再圆过去，胸前是一条外凸的弧；胸也更深，前腿上端收细，从胸底下出来
+  // 躯干：一整块——鬐甲最高，背微微下凹，臀部圆；胸深、肘后最低，往后肚子收上去（不再是胸、腰、臀三个球）
+  const torso = loft([[-.47, 1.115], [-.34, 1.1], [-.18, 1.085], [0, 1.065], [.18, 1.055], [.34, 1.07], [.43, 1.06]],
+    [.095, .15, .152, .168, .205, .232, .205], [.115, .15, .13, .14, .15, .138, .125], bronze, { n: 30, m: 22, pinch: .14, under: .96 });
+  body.add(torso);
+  // 尾巴：短、扁，往后下垂（浅色），挂在尾根的转轴上
+  const tail = new THREE.Group(); tail.position.set(-.5, 1.19, 0); body.add(tail);
+  tail.add(loft([[0, 0], [-.07, -.05], [-.12, -.09]], [.03, .035, .025], [.022, .03, .02], pale, { n: 6, m: 10 }));
 
   // 腿：前腿直，后腿有后翻的飞节；每条腿两节，可以弯
+  // 上一节是一整块有肌肉的形体：前腿上粗下细；后腿是大大的后腿肉，收到飞节。下一节是细的管骨、球节的小鼓包、往前斜的系部，最后是分成两瓣的蹄子
   const legs = [];
   const mkLeg = (x, z, front) => {
     const hip = new THREE.Group(); hip.position.set(x, 1.0, z); body.add(hip);
-    // 大腿/上臂：粗，带一点肌肉
-    const thigh = ell(front ? .07 : .1, .2, front ? .06 : .075); thigh.position.set(front ? .0 : .02, -.12, 0); hip.add(thigh);
     const kneeP = front ? V(.0, -.45, 0) : V(.05, -.4, 0);
-    hip.add(limb(V(front ? 0 : .02, -.15, 0), kneeP, .045, .03));
+    if (front) hip.add(loft([[0, .02], [0, -.14], [-.006, -.3], [0, -.45]], [.064, .054, .038, .03], [.045, .042, .03, .026], bronze, { n: 12, m: 12 }));
+    else hip.add(loft([[-.03, .13], [-.005, -.07], [.03, -.25], [.05, -.4]], [.13, .105, .05, .032], [.075, .068, .034, .026], bronze, { n: 14, m: 12 }));
     const knee = new THREE.Group(); knee.position.copy(kneeP); hip.add(knee);
     const footP = front ? V(.01, -.53, 0) : V(-.08, -.58, 0);
-    knee.add(limb(V(0, 0, 0), footP, .027, .02));
-    const hoof = new THREE.Mesh(new THREE.ConeGeometry(.032, .07, S(8)), dark); hoof.position.copy(footP).add(V(.01, .02, 0)); hoof.rotation.z = Math.PI + .2; knee.add(hoof);
+    // 关节：腕（前）/ 飞节（后）的骨感鼓包；后腿飞节后面还有一点凸出的跟骨
+    const j = ell(.032, .036, .028); knee.add(j);
+    if (!front) { const hk = ell(.03, .022, .02); hk.position.set(-.028, .012, 0); knee.add(hk); }
+    const P = front ? [[0, 0], [.0, -.22], [.003, -.42], [.014, -.47]] : [[0, 0], [-.035, -.26], [-.072, -.5], [-.068, -.54]];
+    knee.add(loft(P, [.026, .02, .024, .019], [.022, .017, .021, .017], bronze, { n: 12, m: 10, cap1: 0 }));
+    // 蹄：两瓣，往下张开一点，蹄底平贴冰面（蹄尖的位置和原来一样，反向求解不用改）
+    const tip = footP.clone().add(V(.017, -.014, 0)), top = V(P[3][0], P[3][1], 0);
+    for (const sd of [-1, 1]) knee.add(loft([[top.x - .004, top.y + .01], [tip.x - .012, tip.y + .012], [tip.x - .01, tip.y + .001]], [.018, .028, .03], [.011, .013, .013], dark, { n: 4, m: 8, cap0: 0, cap1: 0, z: sd * .009 }));
     // 反向求解用：大腿一节（胯→膝）、小腿一节（膝→蹄尖）
-    const tip = footP.clone().add(V(.017, -.014, 0));
     legs.push({ hip, knee, front, side: Math.sign(z), hy0: hip.position.y, a: kneeP.clone(), b: tip, rest: hip.position.clone().add(kneeP).add(tip) });
   };
   mkLeg(.3, .085, true); mkLeg(.3, -.085, true); mkLeg(-.32, .09, false); mkLeg(-.32, -.09, false);
 
-  // 颈与头
+  // 颈：前后深、左右窄的一整段，根部粗、插进胸里，往上收细；喉下一小块浅色
   const neck = new THREE.Group(); neck.position.set(.34, 1.16, 0); body.add(neck);
-  neck.add(limb(V(0, 0, 0), V(.16, .5, 0), .1, .055));
-  const throat = ell(.07, .2, .065); throat.position.set(.1, .2, 0); throat.rotation.z = -.32; neck.add(throat);
+  neck.add(loft([[-.06, -.12], [.03, .12], [.1, .34], [.155, .5]], [.135, .085, .068, .06], [.09, .058, .05, .048], bronze, { n: 14, m: 14, cap0: 0 }));
+  const bib = ell(.03, .07, .042, pale); bib.position.set(.135, .3, 0); bib.rotation.z = -.35; neck.add(bib);
   const ears = [];
   const head = new THREE.Group(); head.position.set(.16, .52, 0); neck.add(head);
-  const skull = ell(.1, .085, .075); skull.position.set(.02, 0, 0); head.add(skull);
-  const snout = ell(.11, .05, .045); snout.position.set(.14, -.045, 0); snout.rotation.z = -.3; head.add(snout);
-  const nose = ell(.025, .022, .026, dark); nose.position.set(.24, -.08, 0); head.add(nose);
+  // 头：从后脑到口鼻一整块，额头圆、口鼻细长往下收
+  head.add(loft([[-.08, .015], [.02, .005], [.13, -.035], [.235, -.08]], [.07, .082, .052, .032], [.058, .072, .042, .03], bronze, { n: 14, m: 14 }));
+  const nose = ell(.024, .022, .03, dark); nose.position.set(.245, -.085, 0); head.add(nose);
   for (const sd of [-1, 1]) {
-    const eye = ell(.016, .016, .01, dark); eye.position.set(.07, .025, sd * .062); head.add(eye);
+    const eye = ell(.016, .016, .01, dark); eye.position.set(.06, .028, sd * .066); head.add(eye);
     // 耳朵单独挂在一个转轴上（不并进头里）：会抖一下、转一下
     const eg = new THREE.Group(); eg.position.set(-.04, .05, sd * .065); head.add(eg); ears.push({ g: eg, sd });
     const ear = ell(.035, .1, .018); ear.position.set(0, .03, sd * .035); ear.rotation.set(sd * -1.0, 0, .25); eg.add(ear);
