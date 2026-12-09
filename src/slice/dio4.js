@@ -61,10 +61,18 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   waterL.g.setAttribute('aFrost', new THREE.BufferAttribute(frostA, 1)); waterL.g.setAttribute('aFlow', new THREE.BufferAttribute(flowA, 1));
   iceL.g.setAttribute('aThaw', new THREE.BufferAttribute(thawA, 1));
   const frost = new Float32Array(N), thaw = new Float32Array(N), wetS = new Float32Array(N);   // 每列：正在结冰 / 正在化冰 / 雪正在化
+  // 画出来的水、雪、冰每列都慢慢跟上规则里的量（约 0.07 秒），不直接照搬：规则里的水是一格一格搬的，
+  //   一会儿停一两帧、一会儿搬一大块，照搬画出来就一卡一卡的（业主 2026-12-08）。重来、换段这种一下子变很多的直接跟上
+  const dW = Float32Array.from(S.water), dS = Float32Array.from(S.snow), dI = Float32Array.from(S.ice);
+  function follow(dt) {
+    for (let k = 0; k < N; k++) for (const [d, src] of [[dW, S.water], [dS, S.snow], [dI, S.ice]]) {
+      d[k] = Math.abs(src[k] - d[k]) > 40 ? src[k] : approach1(d[k], src[k], 14, dt);
+    }
+  }
   function updateLayers() {
     for (let k = 0; k < N; k++) for (let j = 0; j < NZ; j++) {
       const z = -ZW + 2 * ZW * j / (NZ - 1), i = k * NZ + j, x = X(colX(k));
-      const g0 = S.gnd[k], ice = S.ice[k], sn = S.snow[k], w = S.water[k];
+      const g0 = S.gnd[k], ice = dI[k], sn = dS[k], w = dW[k];
       // 地面 → 冰 → 雪 → 水。冰压在最下面、不跟着别的东西动（业主 2026-12-08：结成冰以后左右斜球，冰层居然会变形——原来冰画在会流的水上面）。
       // 结冰看得出来靠水面上长霜花（waterIce.js），不再把冰画到水上面
       const g = Y(g0);
@@ -192,7 +200,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       thaw[k] = approach1(thaw[k], warm && S.ice[k] > .2 ? 1 : 0, warm ? 2 : 1.2, dt);
       wetS[k] = approach1(wetS[k], S.snow[k] > .2 && S.melt[k] > 0 ? 1 : S.water[k] > .5 && S.snow[k] > .2 ? .7 : 0, 3, dt);
     }
-    if (tick) updateLayers();
+    follow(dt); if (tick) updateLayers();
     [groundM, snowM, waterM, iceM].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
     // 流动的地方扬起雪粉
     for (let k = 0; k < N; k++) {

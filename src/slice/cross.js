@@ -429,7 +429,7 @@ export function startCross(opts = {}) {
   document.body.appendChild(ui);
   function hintOff() { ui.querySelector('#cx-hint').style.opacity = '0'; }
   // 和前几关一样：左上「重来这一段」（把叠起来的那一摞推倒，雪还回去），右上「提示」由浅到深
-  const TIPS = ['把灯拖到窗外，松手结一层玻璃', '手指离窗越远，这层越小', '从大到小往上叠，最后用星窗结出星星'];   // 业主 2026-12-07 定稿
+  const TIPS = ['把灯拖到窗外，松手结一层玻璃', '手指离两扇窗的距离要一样远，拼出来的树才站得住；离得越远三角形越小', '从大到小往上叠，最后用星窗结出星星'];   // 业主 2026-12-07 定稿；第二条 2026-12-08 改（一近一远站不住）
   const tb = tipBox(ui, { tips: () => TIPS, log, skip: { can: () => mode === 'play' && finT < 0 && !auto && !lg.S.done, go: () => startAuto() } });
   onTap(ui.querySelector('.sl-reset'), () => { if (mode === 'play' && !busy && finT < 0 && lg.S.stack.length) { log.retry(); lg.topple('poke'); tb.restart(); } });
   onTap(ui.querySelector('.sl-bulb'), hintOff);

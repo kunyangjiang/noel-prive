@@ -26,8 +26,8 @@ function injectCss() {
   document.head.appendChild(st);
 }
 
-// 镜头停稳后调用：三行很快接连浮出（间隔 0.35 秒），从第一行出现算起一共停 hold 秒（业主 2026-12-08：先定三秒，又说太短，改五秒）；背后压一团更深的暗底并把背景虚化，字不被画面干扰，再淡出；点一下屏幕提前收起
-export function showIntro(key, { delay = 0, hold = 5 } = {}) {
+// 镜头停稳后调用：三行很快接连浮出（间隔 0.35 秒），从第一行出现算起一共停 hold 秒（业主 2026-12-08：先定三秒，又说太短，改五秒，再改六秒）；背后压一团更深的暗底并把背景虚化，字不被画面干扰，再淡出；点一下屏幕提前收起
+export function showIntro(key, { delay = 0, hold = 6 } = {}) {
   const lines = INTRO[key]; if (!lines) return { dismiss() {} };
   injectCss();
   const el = document.createElement('div'); el.className = 'lv-intro';

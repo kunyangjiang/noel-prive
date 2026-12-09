@@ -134,14 +134,15 @@ export function createLogic4({ log, fx }) {
     // 坡上的水顺着坡一路快快地淌下去（不在坡上积成一片）；坑里的水按水面高低慢慢找平
     const Ub = k => -(colX(k) * s + (S.gnd[k] - S.ice[k]) * c);
     // 业主（2026-12-08）：倒水的时候水流得太快。顺坡淌的快慢按时间算（每秒最多搬走这一格水的约 6 成），一帧只走一步
+    // 一次最多搬到两格水面一样高（d 的一半）：原来搬过头，两格之间来回晃，水一抖一抖的（业主 2026-12-08：水流一卡一卡）
     const its = Math.max(1, Math.min(3, Math.round(dt * 60))), sdt = dt / its, run = Math.min(.45, 6 * sdt);
     wflux.fill(0); wdir.fill(0);
     for (let it = 0; it < its; it++) {
       wdel.fill(0);
       for (let k = 0; k < N - 1; k++) {
         const j = k + 1, d = U(k) - U(j);
-        if (d > .04 && S.water[k] > 0) { const m = Math.min(S.water[k] * .45, d * .24 * Math.min(1, 30 * sdt) + S.water[k] * run * clamp((Ub(k) - Ub(j)) / 1.2, 0, 1)); wdel[k] -= m; wdel[j] += m; wflux[k] += m; wflux[j] += m; wdir[k] += m; wdir[j] += m; }
-        else if (-d > .04 && S.water[j] > 0) { const m = Math.min(S.water[j] * .45, -d * .24 * Math.min(1, 30 * sdt) + S.water[j] * run * clamp((Ub(j) - Ub(k)) / 1.2, 0, 1)); wdel[j] -= m; wdel[k] += m; wflux[k] += m; wflux[j] += m; wdir[k] -= m; wdir[j] -= m; }
+        if (d > .04 && S.water[k] > 0) { const m = Math.min(S.water[k] * .45, (d - .04) * .5, d * .24 * Math.min(1, 30 * sdt) + S.water[k] * run * clamp((Ub(k) - Ub(j)) / 1.2, 0, 1)); wdel[k] -= m; wdel[j] += m; wflux[k] += m; wflux[j] += m; wdir[k] += m; wdir[j] += m; }
+        else if (-d > .04 && S.water[j] > 0) { const m = Math.min(S.water[j] * .45, (-d - .04) * .5, -d * .24 * Math.min(1, 30 * sdt) + S.water[j] * run * clamp((Ub(j) - Ub(k)) / 1.2, 0, 1)); wdel[j] -= m; wdel[k] += m; wflux[k] += m; wflux[j] += m; wdir[k] -= m; wdir[j] -= m; }
       }
       for (let k = 0; k < N; k++) {
         if (wdel[k] > 0 && inBucket(k)) { S.bucket.water += wdel[k]; S.inflow.water += wdel[k]; }

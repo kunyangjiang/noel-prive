@@ -1016,6 +1016,25 @@ function scheduleEnding(fromT) {
     s.start(ts, off);
   }).catch(e => console.warn('结尾声音', name, e));
   play('bells', ARRIVE - .05, END_SND.bells, lp, 0, BELL_SHAPE);                    // 火团落进钟楼时第一下，每 3.5 秒一下，共 7 下：第 7 下切回窗里，余音在第 8 下之前淡完
+  // 业主（2026-12-08）：钟声一直敲到窗关好、金字写完（正常版写完 Christmas，有附加层时写完最后那一笔），然后留一段渐弱的余音，正好接字飘过来。
+  //   录音只有 7 下、不改文件：把录音里第 6 下那一个 3.5 秒（从这一下起、到下一下之前，带着前面几下的余韵）接着循环，音量和第 7 下一样，
+  //   每 3.5 秒一下照常落在拍子上；写完以后在下一下之前收住（下一下离写完不到 1.5 秒就再让它敲这一下），最后一下的余音自然淡完
+  endBuf('bells').then(buf => {
+    const L0 = 17.55 - .03, P = 3.5, on0 = T(S7 + P);          // 第 8 下在文件之外：从这里开始循环
+    if (ctx.currentTime > on0 + 20) return;
+    const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.loopStart = L0; s.loopEnd = L0 + P;
+    const g = ctx.createGain(); s.connect(g); g.connect(lp);
+    const lev = END_SND.bells * BELL_SHAPE[BELL_SHAPE.length - 1][1], st = Math.max(ctx.currentTime + .05, on0 - .03 - .12);
+    g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(lev, st + .12);   // 和录音最后那点余韵衔上
+    const off = L0 - .12 + Math.max(0, st - (on0 - .03 - .12)); s.start(st, L0 + ((off - L0) % P + P) % P);
+    const cap = on0 + P * 12; g.gain.setValueAtTime(lev, cap - 3); g.gain.linearRampToValueAtTime(0, cap); s.stop(cap + .05);   // 保底：字没写完也不会一直敲
+    END.bells = { stop() {
+      const now = ctx.currentTime; let next = on0 + Math.max(0, Math.ceil((now - on0) / P)) * P;
+      if (next - now < 1.5) next += P;                         // 写完时下一下马上就到：让它敲，余音从这一下起
+      g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(lev, now); g.gain.setValueAtTime(lev, next - .45); g.gain.linearRampToValueAtTime(0, next - .04); s.stop(next + .05);
+      END.bells = null;
+    } };
+  }).catch(e => console.warn('结尾钟声', e));
 }
 const clock = { mode: 'idle', wall0: 0, from: -PRO };
 function tNow() {
@@ -1480,7 +1499,7 @@ function journeyEnd(t) {
     prepCurtain();   // 窗刚合上：趁写 Merry Christmas 的这几秒，把谢幕搭好、着色器在后台编好
     const v = winStarPos.clone().project(camera), from = [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];   // 两粒光从窗上的星落下来
     const g = V(0, WBOT + DOOR_H * .55, WZ + .2).project(camera), gy = (1 - g.y) / 2 * innerHeight;   // 写在玻璃上：原来系蝴蝶结的那个高度
-    Promise.all([import('../../art/greeting.js'), loadExtras('greet', {})]).then(([m, ex]) => { const snd = ctx && ctx.state === 'running' ? createGreetSound(ctx, GREET_SND) : null; const el = m.showGreeting(document.body, { from, speed: 1.25 /* 比原版快两成多，仍是连笔手写的速度 */, more: ex?.more, onInk: (k, on) => { snd?.ink(k, on); }, onDone: () => { snd?.done(); setTimeout(() => floatGreeting(el), 700); } }); el.style.bottom = 'auto'; el.style.top = `${gy}px`; el.style.transform = 'translate(-50%,-50%)'; });  
+    Promise.all([import('../../art/greeting.js'), loadExtras('greet', {})]).then(([m, ex]) => { const snd = ctx && ctx.state === 'running' ? createGreetSound(ctx, GREET_SND) : null; const el = m.showGreeting(document.body, { from, speed: 1.25 /* 比原版快两成多，仍是连笔手写的速度 */, more: ex?.more, onInk: (k, on) => { snd?.ink(k, on); }, onDone: () => { snd?.done(); END.bells?.stop(); setTimeout(() => floatGreeting(el), 700); } }); el.style.bottom = 'auto'; el.style.top = `${gy}px`; el.style.transform = 'translate(-50%,-50%)'; });  
   }
   if (END.greet && !END.curtain && ((END.flown && performance.now() - END.flown > 500) || performance.now() - END.greet > 25000 /* 保底：飞字没跑起来也照样谢幕 */)) { END.curtain = true; END.snapReq = true; }   // 字从眼前飞过、消失半秒后谢幕
 }
@@ -1577,7 +1596,7 @@ function takeSnap() {
   const back = () => {
     holdScene(false); greetingBack();
     loadExtras('final', { host: document.body, THREE, pause: holdScene /* 信纸拉出来时窗前这一幕停在这一帧 */ })   /* 附加层可以在最后加一行署名 */
-      .then(x => x && x.endAfter ? x.endAfter.then(() => showEnd(x.endBottom)) : new Promise(r => setTimeout(r, 1200)).then(() => showEnd(x && x.endBottom, 1.6)));   // 业主：朋友不知道这里已经是最后，等了半天——注明 End（附加层有信时，等信看完收回去再出来）。业主（2026-12-08）：正常版 End 出来太晚 → 回到窗前 1.2 秒就出（原来 3.5 秒）、1.6 秒淡入（原来 2.6）；有信时照旧
+      .then(x => x && x.endAfter ? x.endAfter.then(() => showEnd(x.endBottom)) : new Promise(r => setTimeout(r, 600)).then(() => showEnd(x && x.endBottom, 1.6)));   // 业主：朋友不知道这里已经是最后，等了半天——注明 End（附加层有信时，等信看完收回去再出来）。业主（2026-12-08）：正常版 End 出来太晚 → 回到窗前 0.6 秒就出（原来 3.5 秒，又说再早一点点：1.2 → 0.6）、1.6 秒淡入（原来 2.6）；有信时照旧
     requestAnimationFrame(() => requestAnimationFrame(() => c.remove()));
     if (wg) wg.gain.setTargetAtTime(.03, ctx.currentTime, 2.5);   // 窗外的风又轻轻回来
   };
