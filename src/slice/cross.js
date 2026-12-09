@@ -8,7 +8,7 @@ import { tipBox } from './tipui.js';
 import { save as saveProgress } from '../progress.js';
 import { attachExtras } from '../extras.js';
 import { approach } from './geom.js';
-import { woodTexture } from './mat.js';
+import { plankTexture } from './mat.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -73,7 +73,7 @@ export function startCross(opts = {}) {
   // 窗台往镜头这边一直伸到镜头后面，后沿不动；越靠近镜头越暗（屋里没有灯），画面下方是慢慢暗下去的窗台，不是一道边
   const sillGeo = new THREE.BoxGeometry(9, .16, 14, 1, 1, 6); sillGeo.translate(0, 0, 5.5);
   { const pa = sillGeo.attributes.position, c = []; for (let i = 0; i < pa.count; i++) { const k = 1 - .45 * Math.min(1, Math.max(0, (pa.getZ(i) + .2 - 1.2) / 4.5)); c.push(k, k, k); } sillGeo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
-  const sillTex = woodTexture([96, 64, 42], 9); sillTex.center.set(.5, .5); sillTex.rotation = Math.PI / 2; sillTex.repeat.set(5, 1.6);   // 木纹顺着窗台横着走
+  const sillTex = plankTexture([96, 64, 42], 9); sillTex.repeat.set(.9, 5);   // 木纹顺着窗台横着走；一张贴图横着盖住约 10 米，看不出重复
   const sill = new THREE.Mesh(sillGeo, new THREE.MeshLambertMaterial({ color: 0xc0aa98, map: sillTex, vertexColors: true })); sill.position.set(0, SILL_Y - .08, .2); scene.add(sill);
   const win = new THREE.Group(); win.position.set(0, SILL_Y, -1.75); scene.add(win);
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.6), new THREE.ShaderMaterial({

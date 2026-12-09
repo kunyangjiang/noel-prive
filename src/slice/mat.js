@@ -24,6 +24,42 @@ export function woodTexture(base = [92, 60, 38], seed = 3) {
   return t;
 }
 
+// 拼起来的木板（业主 2026-12-09：窗台的木纹太规律，不像木头）：几块宽窄不一的板，每块深浅、纹路走向不同；
+//   木纹是被噪声扭弯的年轮线，粗细疏密不一，有木节（纹路绕着它走），板与板之间一道暗缝，有的板中间有一道接头。纹路沿贴图的横向
+export function plankTexture(base = [96, 64, 42], seed = 11, W = 512, H = 256, planks = 7) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), r = rng(seed);
+  const img = g.createImageData(W, H), d = img.data;
+  const G = 64, grid = [...Array((G + 1) * (G + 1))].map(() => r());
+  const vn = (x, y) => { x = ((x % G) + G) % G; y = ((y % G) + G) % G; const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const a = grid[j * (G + 1) + i], b = grid[j * (G + 1) + i + 1], cc = grid[(j + 1) * (G + 1) + i], dd = grid[(j + 1) * (G + 1) + i + 1];
+    return a + (b - a) * u + (cc - a) * v + (a - b - cc + dd) * u * v; };
+  const fbm = (x, y) => vn(x, y) * .5 + vn(x * 2.1 + 5, y * 2.1) * .25 + vn(x * 4.3, y * 4.3 + 9) * .125;
+  // 板宽：随机，但总和正好是贴图高（上下接得上）
+  let ws = [...Array(planks)].map(() => .6 + r() * .8); const sum = ws.reduce((a, b) => a + b); ws = ws.map(w => w / sum * H);
+  const S = W / 1024, P = []; let y0 = 0;
+  ws.forEach(w => { P.push({ y0, y1: y0 + w, tone: .82 + r() * .3, hue: r() - .5, freq: .25 + r() * .25, off: r() * 100, slope: (r() - .5) * .04, seam: r() < .6 ? r() * W : -1,
+    knots: [...Array(r() < .7 ? 1 + (r() < .3) : 0)].map(() => ({ x: r() * W, y: y0 + w * (.25 + r() * .5), r: (6 + r() * 10) * S })) }); y0 += w; });
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = P.find(q => y < q.y1) || P[P.length - 1];
+    let yy = y - p.y0 + x * p.slope;
+    let ring = 0, kd = 0;
+    for (const k of p.knots) { const dx = (x - k.x) * .35, dy = y - k.y, dist = Math.hypot(dx, dy); const f = Math.exp(-dist / (k.r * 3)); yy += Math.sign(dy || 1) * k.r * 2.2 * f; if (dist < k.r) kd = Math.max(kd, 1 - dist / k.r); }
+    const X = x / S, Y = y / S; const warp = (fbm(X * .006 + p.off, Y * .05) * 40 + fbm(X * .02, Y * .2 + p.off) * 6) * S;
+    const t = (yy + warp) * p.freq / S, line = Math.pow(Math.abs(Math.sin(t)), 6 + 10 * vn(X * .01 + p.off, Y * .1));
+    const streak = fbm(X * .003 + p.off, Y * .4) - .5;
+    let k = p.tone * (1 - line * .22 + streak * .22 + (vn(X * .9, Y * .9) - .5) * .05) * (1 - kd * .55);
+    const edge = Math.min(y - p.y0, p.y1 - y), seamX = p.seam >= 0 ? Math.abs(x - p.seam) : 99;
+    if (edge < 1) k *= .45; else if (edge < 2) k *= .8;
+    if (seamX < 1) k *= .5;
+    const i = (y * W + x) * 4;
+    d[i] = base[0] * k * (1 + p.hue * .12); d[i + 1] = base[1] * k; d[i + 2] = base[2] * k * (1 - p.hue * .12); d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
 export const wood = (base, seed, rough = .62) => new THREE.MeshStandardMaterial({ map: woodTexture(base, seed), roughness: rough, metalness: 0 });
 export const lacquer = (color, rough = .45) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, flatShading: true });
 export const brass = () => new THREE.MeshStandardMaterial({ color: 0xc89a52, roughness: .32, metalness: .85 });
