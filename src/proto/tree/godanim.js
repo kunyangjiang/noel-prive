@@ -994,7 +994,7 @@ function scheduleFrom(fromT) {
 }
 // 结尾的声音：只有教堂钟声（业主给的录音，Pixabay：alex_jauk「midnight church bells」，截前 7 下）。火团落进钟楼时第一下，
 //   之后一下比一下轻，余音淡完；窗扇合上时越来越闷，像被关在了窗外。业主：不要曲子、不要后来那段钟声，教堂收尾。录音文件不改动，只在这里控制音量
-const END_SND = { bells: .45 };   // 业主（2026-12-07）：整体调大一点 → .33 改 .45（约 +2.7 dB，3 秒短时响度约 -27）
+const END_SND = { bells: .53 };   // 业主（2026-12-07）：整体调大一点 → .33 改 .45；（2026-12-08）再大一点点 → .53（约 +1.4 dB），渐弱都按这个比例跟着大
 const endBufs = {};
 // 地址要写成字面量，打包时才会把录音收进去（原来用变量拼，正式版里找不到文件）
 const END_URL = { bells: new URL('./end-bells.wav', import.meta.url).href };
