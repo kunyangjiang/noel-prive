@@ -134,7 +134,7 @@ export async function startCurtain(opts = {}) {
   const wait = s => new Promise(r => waiters.push({ at: T + s, r }));
   const until = (pred, max = 1e9) => new Promise(r => waiters.push({ pred, at: T + max, r }));
   const tween = (o, k, to, dur, f = ease) => new Promise(r => tweens.push({ o, k, from: o[k], to, dur, t: 0, f, r }));
-  const cheer = sec => wait(sec * .5);   // 原来台下鼓掌的那一下停顿（掌声删了，业主；节奏不变）
+  const cheer = sec => wait(sec * .3);   // 原来台下鼓掌的那一下停顿（掌声删了）。业主（2026-12-09）：鞠躬之间的空隙收紧，角色和笑点都不删
   let focusX = 0;
 
   // ---------- 镜头 ----------
@@ -156,15 +156,15 @@ export async function startCurtain(opts = {}) {
   const START = DROP ? DSHOT : WIN0;
   const HOME = DROP ? DSHOT : { pos: KEYS[1][1], look: KEYS[1][2] };
   const MOVES = () => [
-    DROP ? { t0: 0, t1: 9, a: DSHOT, c: { pos: V3(.35, .3, DSHOT.pos.z + 1.2), look: V3(X(195), Y(560), .3) }, b: WIDE }
-      : { t0: 0, t1: 9, a: WIN0, c: { pos: V3(.3, .6, 3.6), look: V3(X(195), Y(330), -.3) }, b: WIDE },
+    DROP ? { t0: 0, t1: 7.5, a: DSHOT, c: { pos: V3(.35, .3, DSHOT.pos.z + 1.2), look: V3(X(195), Y(560), .3) }, b: WIDE }
+      : { t0: 0, t1: 7.5, a: WIN0, c: { pos: V3(.3, .6, 3.6), look: V3(X(195), Y(330), -.3) }, b: WIDE },
     ...(extra.seatStop ? [
-      { t0: 9, t1: 13.5, a: WIDE, c: { pos: V3(1.1, TABLE + 1.6, rowZ(4) + 1.2), look: V3(seatX, TABLE + .2, rowZ(2) - .6) }, b: seatShot(0, .04) },
-      { t0: 13.5, t1: 15.8, a: seatShot(0, .04), c: null, b: seatShot(-.01, -.1), lin: true },
-      { t0: 15.8, t1: 21, a: seatShot(-.01, -.1), c: { pos: V3(-.2, TABLE + 1.4, rowZ(2) + 3.2), look: V3(X(200), Y(760), .6) }, b: STAGE() },
+      { t0: 7.5, t1: 11.25, a: WIDE, c: { pos: V3(1.1, TABLE + 1.6, rowZ(4) + 1.2), look: V3(seatX, TABLE + .2, rowZ(2) - .6) }, b: seatShot(0, .04) },
+      { t0: 11.25, t1: 13.55, a: seatShot(0, .04), c: null, b: seatShot(-.01, -.1), lin: true },
+      { t0: 13.55, t1: 17.85, a: seatShot(-.01, -.1), c: { pos: V3(-.2, TABLE + 1.4, rowZ(2) + 3.2), look: V3(X(200), Y(760), .6) }, b: STAGE() },
     ] : [
       // 从空着的观众席上方掠过，落到舞台正面
-      { t0: 9, t1: 15, a: WIDE, c: { pos: V3(.9, TABLE + 1.9, rowZ(3) + 1.4), look: V3(X(200), Y(700), .2) }, b: STAGE() },
+      { t0: 7.5, t1: 12.5, a: WIDE, c: { pos: V3(.9, TABLE + 1.9, rowZ(3) + 1.4), look: V3(X(200), Y(700), .2) }, b: STAGE() },
     ]),
   ];
   const bez = (a, c, b, u) => c ? a.clone().multiplyScalar((1 - u) * (1 - u)).add(c.clone().multiplyScalar(2 * u * (1 - u))).add(b.clone().multiplyScalar(u * u)) : a.clone().lerp(b, u);
@@ -178,7 +178,7 @@ export async function startCurtain(opts = {}) {
     out.look.copy(bez(m.a.look, m.c && m.c.look, m.b.look, u));
     return out;
   }
-  const PATH_END = extra.seatStop ? 21 : 15;
+  const PATH_END = extra.seatStop ? 17.85 : 12.5;   // 业主（2026-12-09）：镜头移动再快一点点（约快 17%，起止照样缓）；停在票上的那两秒多不变
 
   // ---------- 演出 ----------
   async function bow(f, depth = 1, dur = .55, hold = .4) { await tween(f, 'bow', depth, dur); await wait(hold); await tween(f, 'bow', 0, dur * .9); }
@@ -186,20 +186,20 @@ export async function startCurtain(opts = {}) {
 
   async function run() {
     // 1. 揭示
-    tween(st, 'house', 1, 4.5);
+    tween(st, 'house', 1, 4);
     await until(() => pathT >= PATH_END);
     camMode = 'stage';
-    await wait(.6);
+    await wait(.3);
     // 2. 大幕合上、换景、再拉开
-    sfx.silk(); await tween(st, 'show', 0, 1.8);
+    sfx.silk(); await tween(st, 'show', 0, 1.55);
     if (drop) drop.visible = false;              // 幕后把布景吊上去
     C.mode = 'chase'; C.gait = 'sit'; C.x = 300; C.y = FLOOR; C.face = 1;
     L.x = 195; L.y = -140; st.foot = 1;
-    tween(st, 'house', .18, 2.5);
-    await wait(.9);
+    tween(st, 'house', .18, 2.2);
+    await wait(.5);
     snd.startBox(.2);
-    sfx.silk(); await tween(st, 'show', 1, 2.4);
-    await wait(.6);
+    sfx.silk(); await tween(st, 'show', 1, 2.1);
+    await wait(.35);
 
     // 鸟：飞到台口正中，鞠躬鞠个没完，被猫一爪拨走
     B.mode = 'fly'; B.dir = 1; B.x = -30; B.y = 470; sfx.wings(1); if (birdRoot) birdRoot.scale.setScalar(2.1);
@@ -218,7 +218,7 @@ export async function startCurtain(opts = {}) {
     tween(B, 'x', PERCH[0].x, 1.2); await tween(B, 'y', PERCH[0].y, 1.2, t => Math.sin(t * Math.PI / 2));
     B.mode = 'perch'; B.head = 0; B.x = PERCH[0].x; B.y = PERCH[0].y;
     C.gait = 'run'; C.run = 1; C.face = 1; await tween(C, 'x', 304, .8); C.gait = 'sit'; C.run = 0; C.face = 1;   // 回去，背对着观众坐下
-    await wait(.5);
+    await wait(.3);
 
     // 皮影鹿：两根杆子举着从左边进来，杆子缠住了，整个转了一圈才转过来
     sDeer.vis = true; focusX = X(70);
@@ -228,7 +228,7 @@ export async function startCurtain(opts = {}) {
     sDeer.spin = 0;
     await tween(sDeer, 'wig', .12, .12); await tween(sDeer, 'wig', -.08, .14); await tween(sDeer, 'wig', 0, .15);
     await bow(sDeer, 1);
-    await wait(.3);
+    await wait(.2);
 
     // 毛毡小鹿：从右边一蹦一蹦进来，头上顶着一团毛毡雪；抖了好几下才抖掉
     fDeer.vis = true; lump.vis = true; focusX = X(160);
@@ -242,7 +242,7 @@ export async function startCurtain(opts = {}) {
     lumpOn = false; lump.x0 = lump.x; lump.y0 = lump.y; lump.k = 0;
     await tween(lump, 'k', 1, .7, t => t); snd.puff(); lump.spin = 0;
     await bow(fDeer, 1);
-    await wait(.3);
+    await wait(.2);
 
     // 玻璃树：从台板下升上来；轻轻一欠身，一颗红玻璃掉下来，大家装没听见
     tree.vis = true; jw.vis = true; focusX = X(232);
@@ -252,51 +252,51 @@ export async function startCurtain(opts = {}) {
     jewelOn = false; jw.x0 = jw.x; jw.y0 = jw.y; jw.k = 0;
     tween(tree, 'bow', 0, .8);
     await tween(jw, 'k', 1, .55, t => t * t); snd.ting();
-    st.freeze = 1; await wait(1.0); st.freeze = 0;
-    await wait(.4);
+    st.freeze = 1; await wait(1.0); st.freeze = 0;   // 这一秒是笑点（大家装没听见），不收
+    await wait(.25);
 
     // 灯笼：从顶上降下来；大家朝它鞠躬（连猫都转过身来），火苗低一下算是回礼
     focusX = 0; sfx.ignite();
-    await tween(L, 'y', 560, 3.2);
+    await tween(L, 'y', 560, 2.6);
     C.face = -1; fDeer.face = -1; sDeer.face = 1;
-    await wait(.4);
+    await wait(.3);
     tween(st, 'catNod', 1, .5); tween(st, 'birdBow', .6, .5);
     await Promise.all([bow(sDeer, .9, .6, .7), bow(fDeer, .9, .6, .7), tween(tree, 'bow', .25, .6)]);
     tween(st, 'catNod', 0, .5); tween(st, 'birdBow', 0, .5); tween(tree, 'bow', 0, .5);
     await tween(st, 'nod', 1, .5); await wait(.25); await tween(st, 'nod', 0, .7);
-    await wait(.4);
+    await wait(.25);
 
     // 全体朝观众鞠躬；猫又背过身去
     C.face = 1; fDeer.face = 1;
-    await wait(.6);
+    await wait(.4);
     tween(st, 'birdBow', .6, .5);
     await Promise.all([bow(sDeer, 1, .6, .8), bow(fDeer, 1, .6, .8), tween(tree, 'bow', .3, .6)]);
     tween(tree, 'bow', 0, .6); tween(st, 'birdBow', 0, .5);
     await cheer(4, 18, 1.1, true);   // 全体鞠躬以后：最响、最长的一阵
     // 猫：最后才勉强点一下头
-    await wait(.5);
-    C.face = -1; await wait(.5);
+    await wait(.3);
+    C.face = -1; await wait(.4);
     sfx.purr(true); await tween(st, 'catNod', .45, .35); await wait(.25); await tween(st, 'catNod', 0, .4); sfx.purr(false);
     C.face = 1;
-    await wait(.8);
+    await wait(.55);
 
     // 3. 大幕落下；猫从幕前把节目单推到台口
     snd.stopBox(3);
-    sfx.silk(); await tween(st, 'show', 0, 2.2);
+    sfx.silk(); await tween(st, 'show', 0, 1.9);
     sDeer.vis = fDeer.vis = tree.vis = lump.vis = jw.vis = false;
     tween(st, 'house', .55, 2);
-    await wait(1.2);
+    await wait(.75);
     C.mode = 'chase'; C.gait = 'stalk'; C.x = 268; C.face = -1; prog.vis = true; prog.x = 268 - 34;
     camMode = 'prog';
     catFront = true;
     setTimeout(() => snd?.meow(), 350);   // 猫一出场叫一声（业主）
-    C.stalkOn = true; tween(C, 'x', 232, 2.6, t => t);
+    C.stalkOn = true; tween(C, 'x', 232, 2.3, t => t);
     await until(() => C.x <= 232.5);
     C.stalkOn = false; C.gait = 'sit';
-    await wait(.5);
+    await wait(.3);
     tween(st, 'progGlow', 1, 1);
     progReady = true;
-    await wait(1.2);   // 节目单在台口亮一下，自己打开（不用点）
+    await wait(.9);   // 节目单在台口亮一下，自己打开（不用点）
     if (!progOpen) { progOpen = true; hap.light(); openProgramme({ text: extra.programme, auto: true, onClose: () => { progDone = true; } }); }
     await until(() => progOpen);
     await until(() => progDone);
@@ -311,11 +311,11 @@ export async function startCurtain(opts = {}) {
     if (drop) drop.visible = true;               // 布景放回来：幕一拉开，又是结尾那扇窗
     if (greetLate) { greet = greetLate; opts.onReopen && opts.onReopen(); }   /* Merry Christmas 一开幕就在窗上（屏幕上那层字在幕布底下同时亮好） */
     camMode = 'home';
-    await wait(.8);
-    sfx.silk(); await tween(st, 'show', 1, 3.2);
+    await wait(.6);
+    sfx.silk(); await tween(st, 'show', 1, 2.8);
     if (DROP) {
       // 镜头贴回布景，和屏幕上的结尾严丝合缝以后，把画面交还给结尾
-      await until(() => homeT0 && T - homeT0 > 9 && cam.pos.distanceTo(DSHOT.pos) < .004);
+      await until(() => homeT0 && T - homeT0 > 7.5 && cam.pos.distanceTo(DSHOT.pos) < .004);
       await wait(.6);
       cv.style.transition = 'opacity 1.2s'; cv.style.opacity = '0';
       await wait(1.3);
@@ -423,7 +423,7 @@ export async function startCurtain(opts = {}) {
     if (camMode === 'path') pathAt(pathT, want);
     else if (camMode === 'stage') { const s = STAGE(); want.pos.copy(s.pos).add(V3(focusX * .25 + Math.sin(t * .23) * .05, Math.sin(t * .31) * .03, 0)); want.look.copy(s.look).add(V3(focusX * .4, 0, 0)); }
     else if (camMode === 'prog') { want.look.set(X(214), Y(752), Z.show); want.pos.set(X(214) + .25, Y(690), Z.show + 3.2); }
-    else if (camMode === 'home') { if (!homeT0) homeT0 = T; const s = STAGE(); const k = ease((T - homeT0) / 9); want.pos.copy(s.pos).lerp(HOME.pos, k); want.look.copy(s.look).lerp(HOME.look, k); }
+    else if (camMode === 'home') { if (!homeT0) homeT0 = T; const s = STAGE(); const k = ease((T - homeT0) / 7.5); want.pos.copy(s.pos).lerp(HOME.pos, k); want.look.copy(s.look).lerp(HOME.look, k); }
     const r = camMode === 'path' ? 8 : 2.2;
     ['x', 'y', 'z'].forEach(k => { cam.pos[k] = approach(cam.pos[k], want.pos[k], r, dt); cam.look[k] = approach(cam.look[k], want.look[k], r, dt); });
     camera.position.copy(cam.pos); camera.lookAt(cam.look);
