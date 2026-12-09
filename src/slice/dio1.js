@@ -159,13 +159,16 @@ function buildArch() {
     x0: -78, y0: -96, x1: 468, y1: 905, px: 2.6, margin: 1.6, self: .3, draw: g => {
       // 外轮廓：两根壁柱 + 顶上的山花
       g.beginPath();
-      g.moveTo(-74, 905); g.lineTo(-74, -2); g.lineTo(-58, -14); g.lineTo(60, -14);
-      g.bezierCurveTo(100, -14, 130, -58, 195, -88); g.bezierCurveTo(260, -58, 290, -14, 330, -14);
-      g.lineTo(448, -14); g.lineTo(464, -2); g.lineTo(464, 905); g.closePath();
-      archPath(g);
+      const outline = () => {
+        g.moveTo(-74, 905); g.lineTo(-74, -2); g.lineTo(-58, -14); g.lineTo(60, -14);
+        g.bezierCurveTo(100, -14, 130, -58, 195, -88); g.bezierCurveTo(260, -58, 290, -14, 330, -14);
+        g.lineTo(448, -14); g.lineTo(464, -2); g.lineTo(464, 905); g.closePath();
+      };
+      outline(); archPath(g);
       g.fillStyle = lin(g, 0, -90, 0, 905, [[0, '#8e1a22'], [.5, '#7a1219'], [1, '#5c0c12']]); g.fill('evenodd');
       // 深红的面上压一层细细的竖纹（像丝绒的印刷）
-      g.save(); g.beginPath(); g.rect(-80, -100, 560, 1010); archPath(g); g.clip('evenodd');
+      // 业主（2026-12-09 精致化）：原来竖纹按整个长方形裁，山花两肩外面透明的地方也画上了，台口顶上两角是一片密密的竖纹。现在只画在台口的面上
+      g.save(); g.beginPath(); outline(); archPath(g); g.clip('evenodd');
       for (let x = -80; x < 470; x += 2.2) { g.fillStyle = `rgba(0,0,0,${.05 + .04 * Math.sin(x * 1.7)})`; g.fillRect(x, -100, 1, 1010); }
       g.restore();
       // 洞口一圈金色的线脚
