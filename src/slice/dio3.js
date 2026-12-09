@@ -55,9 +55,19 @@ export function buildDio3() {
   // 石檐：沿 z 拉伸的石头，上面压着一层雪
   const rockShape = new THREE.Shape(poly3(ROCK));
   // 石头从后面伸到雪径中线稍前一点（挡住雪堆的光），鹿走在它前面
-  const rockGeo = new THREE.ExtrudeGeometry(rockShape, { depth: .4, bevelEnabled: true, bevelSize: .008, bevelThickness: .01, bevelSegments: 1 });
+  // 业主（2026-12-09 精致化）：石檐原来是一块光滑的灰盒子，像没做完的占位块（“冂”字形）。
+  // 剖面（x-y，挡光的形状）不变，只在表面做出凿出来的石头：前后两面凹凸、棱面分明，侧面细细地起伏，颜色是一层层的岩层
+  const rockGeo = new THREE.ExtrudeGeometry(rockShape, { depth: .4, steps: 6, bevelEnabled: true, bevelSize: .008, bevelThickness: .01, bevelSegments: 1 }).toNonIndexed();
   rockGeo.translate(0, 0, -.32);
-  const rock = new THREE.Mesh(rockGeo, lacquer(0x77726c, .92)); rock.castShadow = true; rock.receiveShadow = true; group.add(rock);
+  { const pa = rockGeo.attributes.position, col = [];
+    const nz = (x, y, z) => Math.sin(x * 41 + z * 23) * Math.sin(y * 37 - z * 19) + .5 * Math.sin(x * 97 - y * 71 + z * 53);
+    for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), n = nz(x, y, z);
+      pa.setX(i, x + .0025 * n); pa.setY(i, y + .0025 * nz(y, z, x)); pa.setZ(i, z + .018 * n * Math.min(1, Math.abs(z + .12) / .2));
+      const band = .5 + .5 * Math.sin(y * 70 + 1.3 * Math.sin(x * 30)), k = .78 + .16 * band + .06 * n;
+      col.push(.52 * k, .49 * k, .45 * k); }
+    rockGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); rockGeo.computeVertexNormals(); }
+  const rockM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .93, metalness: 0, flatShading: true });
+  const rock = new THREE.Mesh(rockGeo, rockM); rock.castShadow = true; rock.receiveShadow = true; group.add(rock);
   const rockSnow = new THREE.Mesh(new THREE.BoxGeometry(X(134) - X(88) + .03, .018, .4), snowMaterial()); rockSnow.position.set((X(88) + X(134)) / 2, Y(478) + .01, -.12); rockSnow.rotation.z = .1; rockSnow.castShadow = true; group.add(rockSnow);
 
   // 两棵高松（挡光的那两棵）：截面就是灰盒里的三角形
@@ -98,7 +108,7 @@ export function buildDio3() {
   let dripI = 0;
   const spawnDrip = (x, y, z, vx, vy) => { const i = dripI++ % dripN; dpos[i * 3] = x; dpos[i * 3 + 1] = y; dpos[i * 3 + 2] = z; dlife[i] = 1; drips.userData[i] = [vx, vy]; };
 
-  const deer = createDeer(); deer.root.scale.setScalar(.13); group.add(deer.root);
+  const deer = createDeer(); deer.root.scale.setScalar(.155); group.add(deer.root);   // 业主（精致化）：手机上原来只有约 20 像素高，认不出是鹿；放大约两成
 
   // 提示用的一点柔光（指向卡住的地方）
   const hintGlow = new THREE.Mesh(new THREE.SphereGeometry(.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));

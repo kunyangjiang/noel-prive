@@ -183,7 +183,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   let pi = 0;
   const puff = (x, y, z, vx = 0, vy = .2) => { const i = pi++ % PN; ppos[i * 3] = x; ppos[i * 3 + 1] = y; ppos[i * 3 + 2] = z; pvel[i * 3] = vx + (Math.random() - .5) * .15; pvel[i * 3 + 1] = vy * Math.random(); pvel[i * 3 + 2] = (Math.random() - .5) * .15; plife[i] = 1; };
 
-  const deer = createDeer({ felt: F }); deer.root.scale.setScalar(.13); group.add(deer.root);
+  const deer = createDeer({ felt: F }); deer.root.scale.setScalar(.155); group.add(deer.root);
   if (F) deer.root.traverse(o => { if (o.isMesh) o.material = toFelt(o.material); });
   const hintGlow = new THREE.Mesh(new THREE.SphereGeometry(.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
   group.add(hintGlow);

@@ -173,7 +173,8 @@ export function buildGlobeInterior() {
   const rim = new THREE.Mesh(new THREE.TorusGeometry(.93, .05, 8, 72), snowMaterial()); rim.rotation.x = Math.PI / 2; rim.position.y = FLOOR_Y - .01; rim.scale.set(1, 1, .7); rim.receiveShadow = true; inner.add(rim);
   // 球的下半部被压实的雪填满（真的雪景球就是这样）：地面以下的沟、裂缝从外面看不到断面
   const th0 = Math.acos((FLOOR_Y - .01) / .975);
-  const underM = snowMaterial(); underM.color.set(0xb9c0ca);
+  // 业主（2026-12-09 精致化）：底下这一大块原来是均匀的浅灰，透过玻璃看像一只白塑料碗。业主选了木头：下半球是深色的木头，和底座连成一体，雪地边那一圈雪照旧
+  const underM = wood([84, 52, 32], 21, .55);
   const under = new THREE.Mesh(new THREE.SphereGeometry(.975, 64, 16, 0, Math.PI * 2, th0, Math.PI - th0), underM);
   under.receiveShadow = true; inner.add(under);
 

@@ -218,7 +218,8 @@ export function backdropMaterial() {
         col += vec3(.25,.6,.5) * band * max(-uWarm, 0.0) * (1.0 - uDay) * .18;
         // 纸张颗粒和轻微的分色
         float paper = n2(vP.xy * 120.0) * .05 + n2(vP.yz * 40.0) * .04;
-        col = floor(col * 18.0 + paper * 6.0) / 18.0 * .96 + paper * .3;
+        // 业主（2026-12-09 精致化）：分色原来只有 18 级，太阳周围一圈圈很明显的色带；级数加倍，颗粒照旧（还是印刷品的质感，只是看不出一道道圈）
+        col = floor(col * 40.0 + paper * 10.0) / 40.0 * .96 + paper * .3;
         // 第 4 关：天幕是一块织出来的布（针脚 + 一点毛绒），日月是缝上去的
         if (uKnit > 0.0) {
           vec2 kq = vec2(atan(d.x, -d.z) * 46.0, d.y * 40.0);
