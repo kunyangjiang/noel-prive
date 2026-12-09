@@ -214,7 +214,7 @@ function sleighTexture() {
   g.beginPath(); g.arc(126, 42, 6, 0, 7); g.fill();
   g.beginPath(); g.ellipse(180, 68, 8, 10, .3, 0, 7); g.fill();                       // 胡子
   g.lineWidth = 5; g.beginPath(); g.moveTo(176, 88); g.lineTo(204, 96); g.stroke();   // 握缰绳的胳膊
-  const t = new THREE.CanvasTexture(c); return t;
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t;
 }
 
 // ---------- 幕布 ----------
@@ -261,7 +261,10 @@ function buildScreen() {
         }
         // 雪橇的剪影（彩蛋）
         vec2 su = (p - uSlR.xy) / uSlR.zw;
-        if (uSlA > 0.0 && su.x > 0.0 && su.x < 1.0 && su.y > 0.0 && su.y < 1.0) tr *= 1.0 - .88 * uSlA * texture2D(uSl, vec2(su.x, 1.0 - su.y)).a;
+        // 朋友（手机）：雪橇飞过时有一个明显的矩形框。原来只在矩形里面才取贴图（取样写在 if 里），手机显卡在框的边上算不准该用多糊的那层贴图，
+        //   框边一圈变暗。现在每个像素都取样（坐标夹在 0–1 里），再乘一个"在不在框里"的系数；贴图也不做多层缩小版
+        vec2 sc = clamp(su, 0.0, 1.0); float sIn = step(0.0, su.x) * step(su.x, 1.0) * step(0.0, su.y) * step(su.y, 1.0);
+        tr *= 1.0 - .88 * uSlA * sIn * texture2D(uSl, vec2(sc.x, 1.0 - sc.y)).a;
         // 幕布：粗布的经纬 + 一点油渍的深浅
         float weave = .9 + .06 * sin(p.x * 2.6) * sin(p.y * 2.6) + .05 * (n2(p * .9) - .5);
         float stain = .93 + .14 * n2(p * .02 + 3.0);
@@ -343,7 +346,7 @@ export function buildDio2() {
   const spill = new THREE.PointLight(0xffb070, 2, 6, 1.6); spill.position.set(0, 0, .6); group.add(spill);
   const amb = new THREE.AmbientLight(0x261c22, .6); group.add(amb);
   let props = [], stageI = -1, offset = 0;
-  const sl = { hold: 0, t: -1, cool: 0 };   // 雪橇彩蛋：灯在最高处停了多久、飞到哪了、冷却
+  const sl = { hold: 0, t: -1, cool: 0, seen: false };   // 雪橇彩蛋：灯在最高处停了多久、飞到哪了、冷却
   const shelfPoly = [[8, 620], [382, 620], [382, 640], [8, 640]];
 
   function setStage(def, i) {
@@ -380,8 +383,11 @@ export function buildDio2() {
     feed(lg.occluders());
     // 雪橇彩蛋：灯举到链子最高处停 0.6 秒，雪橇从左往右、往上斜着飞过幕的上半截（约 6 秒）；飞完 15 秒内不再来
     sl.cool -= dt;
-    sl.hold = lg.L.y < 100 && dim > .9 && lit > .5 && !finale ? sl.hold + dt : 0;
-    if (sl.t < 0 && sl.hold > .6 && sl.cool <= 0) sl.t = 0;
+    // 业主（2026-12-09）：让基本所有人都能看到。第一次：玩家动过灯以后，灯在幕的上半截（y < 190）停 0.3 秒就飞（各段的灯一开始都在这附近，
+    //   一拖灯就会看到）；之后照旧是藏起来的彩蛋：举到链子最高处停 0.6 秒
+    const high = sl.seen ? lg.L.y < 100 : lg.L.y < 190 && !!lg.L.live;
+    sl.hold = high && dim > .9 && lit > .5 && !finale ? sl.hold + dt : 0;
+    if (sl.t < 0 && sl.hold > (sl.seen ? .6 : .3) && sl.cool <= 0) { sl.t = 0; sl.seen = true; }
     if (sl.t >= 0) {
       sl.t += dt / 6; const k = sl.t;
       SU.uSlR.value.set(-150 + 690 * k, 190 - 100 * k + 6 * Math.sin(k * 14), 140, 52.5); SU.uSlA.value = dim;
