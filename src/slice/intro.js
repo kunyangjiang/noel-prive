@@ -27,8 +27,8 @@ function injectCss() {
 }
 
 // 镜头停稳后调用：三行同时慢慢浮出，从开始浮现算起一共停 hold 秒（业主 2026-12-08：先定三秒，又说太短，改五秒，再改六秒）；背后压一团更深的暗底并把背景虚化，字不被画面干扰，再淡出；点一下屏幕提前收起
-export function showIntro(key, { delay = 0, hold = 6 } = {}) {
-  const lines = INTRO[key]; if (!lines) return { dismiss() {} };
+export function showIntro(key, { delay = 0, hold = 6, onGone = null } = {}) {
+  const lines = INTRO[key]; if (!lines) { if (onGone) onGone(); return { dismiss() {} }; }
   injectCss();
   const el = document.createElement('div'); el.className = 'lv-intro';
   el.innerHTML = lines.map(s => `<p>${s}</p>`).join('');
@@ -39,6 +39,7 @@ export function showIntro(key, { delay = 0, hold = 6 } = {}) {
   const dismiss = () => {
     if (gone) return; gone = true; timers.forEach(clearTimeout); removeEventListener('pointerdown', early, true);
     el.classList.add('out'); setTimeout(() => el.remove(), 2100);
+    if (onGone) setTimeout(onGone, 1600);   // 字淡得差不多了再叫下一段（关里的操作提示），两段字不抢在一起
   };
   // 字刚出来就被点掉太可惜（开场那一下点击常常就是"开幕"本身）：出来 1.2 秒以后的点击才算
   let armed = false;

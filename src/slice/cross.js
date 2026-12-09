@@ -8,6 +8,7 @@ import { tipBox } from './tipui.js';
 import { save as saveProgress } from '../progress.js';
 import { attachExtras } from '../extras.js';
 import { approach } from './geom.js';
+import { woodTexture } from './mat.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -51,7 +52,10 @@ export function startCross(opts = {}) {
   // mode：start（远景，等轻触）→ intro（鹿跳进罩子、镜头推进去）→ play
   let mode = opts.arrive ? 'intro' : 'start', modeT = 0;
   // 业主（2026-12-08）：开场介绍要等转场结束、镜头停稳了再立刻出现（原来跟着点击一起出来，镜头还在飞）
-  let introPending = false; const cardSoon = (d = .2) => { if (introPending) { introPending = false; showIntro('cross', { delay: d }); } };
+  let introPending = false, hintSeen = false;
+  // 业主（2026-12-09 精致化）：开场三行字还没消失，“拖动玻璃外的灯”就出现了，两段字抢在一起。提示等开场字淡掉再出来；这期间已经拖过灯就不再出
+  const showHint = () => { if (!gesture && !hintSeen) ui.querySelector('#cx-hint').style.opacity = '.85'; };
+  const cardSoon = (d = .2) => { if (introPending) { introPending = false; showIntro('cross', { delay: d, onGone: showHint }); } else showHint(); };
   if (opts.arrive) introPending = true;
 
   scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x1a1410, .9));
@@ -65,18 +69,40 @@ export function startCross(opts = {}) {
   const wood = new THREE.MeshLambertMaterial({ color: 0x2a1a12 });
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, .1, 72), wood); plinth.position.y = -.058; scene.add(plinth);   // 顶面略低于冰面：两个面重合会抢深度，镜头一动底部就闪出一道道扇形的花纹
   const SILL_Y = -.1;
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(7, .16, 3), new THREE.MeshLambertMaterial({ color: 0x1c130e })); sill.position.set(0, SILL_Y - .08, .2); scene.add(sill);
+  // 业主（2026-12-09 精致化）：窗台原来只有 3 米深，手机竖屏往下看时，画面下方约四分之一处窗台的前沿是一道硬边，下面一整片黑。
+  // 窗台往镜头这边一直伸到镜头后面，后沿不动；越靠近镜头越暗（屋里没有灯），画面下方是慢慢暗下去的窗台，不是一道边
+  const sillGeo = new THREE.BoxGeometry(9, .16, 14, 1, 1, 6); sillGeo.translate(0, 0, 5.5);
+  { const pa = sillGeo.attributes.position, c = []; for (let i = 0; i < pa.count; i++) { const k = 1 - .45 * Math.min(1, Math.max(0, (pa.getZ(i) + .2 - 1.2) / 4.5)); c.push(k, k, k); } sillGeo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
+  const sillTex = woodTexture([96, 64, 42], 9); sillTex.center.set(.5, .5); sillTex.rotation = Math.PI / 2; sillTex.repeat.set(5, 1.6);   // 木纹顺着窗台横着走
+  const sill = new THREE.Mesh(sillGeo, new THREE.MeshLambertMaterial({ color: 0xc0aa98, map: sillTex, vertexColors: true })); sill.position.set(0, SILL_Y - .08, .2); scene.add(sill);
   const win = new THREE.Group(); win.position.set(0, SILL_Y, -1.75); scene.add(win);
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.6), new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 } },
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `uniform float uTime; varying vec2 vU; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       ${FAR_TREE_GLSL}
-      void main(){ vec3 c = mix(vec3(.006,.008,.02), vec3(.012,.016,.04), vU.y);
-        vec2 g = vU * vec2(90.0, 74.0), id = floor(g); float s = h(id); vec2 f = fract(g) - .5;
-        c += vec3(.5,.5,.6) * step(.99, s) * (1.0 - smoothstep(.05, .2, length(f))) * (.4 + .6 * h(id + 3.0));
+      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ float v = 0.0, a = .5; for (int i = 0; i < 4; i++){ v += a * n2(p); p = p * 2.03 + 7.1; a *= .5; } return v; }
+      void main(){
+        // 业主（2026-12-09 精致化）：窗外原来是一整块平的蓝，几乎是色块。现在：老玻璃有一点波纹（看出去的东西微微扭）；
+        // 天有深浅（顶上深、地平线那里被远处的灯映得暖一点），慢慢飘的薄云遮住一部分星；地平线是一道雪坡；每格玻璃的角上结了一点霜，玻璃上斜着一道很淡的反光
+        vec2 q = vU + vec2(n2(vU * vec2(7.0, 3.0)) - .5, n2(vU * vec2(3.0, 9.0) + 4.0) - .5) * .006;
+        vec3 c = mix(vec3(.022,.02,.03), vec3(.006,.009,.026), smoothstep(.05, .75, q.y));
+        c += vec3(.03,.018,.012) * (1.0 - smoothstep(.0, .35, q.y));
+        float cl = fbm(q * vec2(3.0, 6.0) + vec2(uTime * .006, 0.0)), cloud = smoothstep(.45, .8, cl) * smoothstep(.15, .45, q.y);
+        vec2 g = q * vec2(90.0, 74.0), id = floor(g); float s = h(id); vec2 f = fract(g) - .5;
+        c += vec3(.5,.5,.6) * step(.99, s) * (1.0 - smoothstep(.05, .2, length(f))) * (.4 + .6 * h(id + 3.0)) * (1.0 - .85 * cloud);
+        c = mix(c, vec3(.03,.034,.05), cloud * .55);
+        // 地平线的雪坡（树站在它上面）
+        float hill = .07 + .025 * sin(q.x * 5.0 + 1.0) + .012 * sin(q.x * 13.0);
+        c = mix(c, vec3(.045,.05,.075) * (.8 + .3 * n2(q * vec2(60.0, 30.0))), 1.0 - smoothstep(hill - .004, hill + .004, q.y));
         // 远处那棵大树：最后一关，已经很近了——窗里站着一整棵，比玻璃球窗外大一倍
-        c += farTree(vU * vec2(4.4, 3.6), vec2(1.05, .05), 2.5, .55, uTime);
+        c += farTree(q * vec2(4.4, 3.6), vec2(1.05, .05), 2.5, .55, uTime);
+        // 每格玻璃角上的霜（竖棂在 x = .5，横档在 y ≈ .54）、斜着的一道反光
+        vec2 cell = vec2(min(vU.x, 1.0 - vU.x) < .25 ? min(vU.x, abs(vU.x - .5)) : min(abs(vU.x - .5), 1.0 - vU.x), min(abs(vU.y - .542), min(vU.y, 1.0 - vU.y)));
+        float fr = smoothstep(.09, .0, length(cell * vec2(1.0, 1.2)) - .02 * fbm(vU * 40.0)) * (.6 + .4 * fbm(vU * 90.0));
+        c = mix(c, vec3(.11,.12,.15), fr * .55);
+        c += vec3(.03,.035,.05) * smoothstep(.035, .0, abs(vU.x * .8 + vU.y - .95)) * .25;
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -210,7 +236,9 @@ export function startCross(opts = {}) {
   const snow = new THREE.Points(sg, new THREE.ShaderMaterial({
     uniforms: snowU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float aSize; attribute vec3 color; uniform float uScale; varying vec3 vC;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vC = color; gl_PointSize = max(1.0, .011 * aSize * uScale / -mv.z); gl_Position = projectionMatrix * mv; }`,
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float px = .011 * aSize * uScale / -mv.z;
+        // 业主（2026-12-09 精致化）：远看（开场的远景）一万多片雪各缩成一个亮像素，像电视雪花。小于约两个像素的雪调暗；近看、游玩时照旧
+        vC = color * mix(.3, 1.0, smoothstep(.9, 2.4, px)); gl_PointSize = max(1.0, px); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vC; void main(){ float d = length(gl_PointCoord - .5) * 2.0; if (d > 1.0) discard; gl_FragColor = vec4(vC * (1.0 - d * d), 1.0); }`,
   }));
   snow.frustumCulled = false; scene.add(snow);
@@ -427,7 +455,7 @@ export function startCross(opts = {}) {
     <div id="cx-hint" style="position:absolute;top:9%;left:0;right:0;text-align:center;opacity:0;transition:opacity 1s">拖动玻璃外的灯</div>
     ${PLAYTEST ? '<button id="cx-pt" style="position:absolute;top:12px;right:56px;pointer-events:auto;background:#2a3344;color:#fff;border:0;border-radius:4px;padding:6px 10px">≡</button>' : ''}`;
   document.body.appendChild(ui);
-  function hintOff() { ui.querySelector('#cx-hint').style.opacity = '0'; }
+  function hintOff() { hintSeen = true; ui.querySelector('#cx-hint').style.opacity = '0'; }
   // 和前几关一样：左上「重来这一段」（把叠起来的那一摞推倒，雪还回去），右上「提示」由浅到深
   const TIPS = ['把灯拖到窗外，松手结一层玻璃', '手指离两扇窗的距离要一样远，拼出来的树才站得住；离得越远三角形越小', '从大到小往上叠，最后用星窗结出星星'];   // 业主 2026-12-07 定稿；第二条 2026-12-08 改（一近一远站不住）
   const tb = tipBox(ui, { tips: () => TIPS, log, skip: { can: () => mode === 'play' && finT < 0 && !auto && !lg.S.done, go: () => startAuto() } });
@@ -500,7 +528,7 @@ export function startCross(opts = {}) {
     updDemo(dt);
     if (mode === 'intro') {
       if (!introFx.land && modeT > J_LAND) { introFx.land = 1; sfx.bump(); sfx.step(.35); }
-      if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; cardSoon(); }
+      if (modeT > INTRO_T) { mode = 'play'; modeT = 0; cardSoon(); }
     }
     if (flash && flash.isConnected) {
       if (flash.dataset.kind === 'light') {

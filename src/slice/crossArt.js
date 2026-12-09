@@ -28,6 +28,7 @@ export function buildDome(windows, winR) {
         float ring = 1.0;
         for (int i = 0; i < ${windows.length}; i++) { float c = dot(d, uWin[i].xyz); if (c > uWin[i].w) discard; ring = min(ring, (uWin[i].w - c) * 60.0); }
         float el = asin(clamp(d.y, -1.0, 1.0)), az = atan(d.x, -d.z), cw = cos(el);
+        float fwEl = max(fwidth(el), 1e-5), fwG = 40.0 * (fwEl + fwidth(d.x) + fwidth(d.z));   // 屏幕上一个像素跨多少：放在分支外面算（分支里求导不可靠）
         vec3 glass; float paint = 0.0, ld = 1.0, iron = 1.0, pid = 0.0;
         if (el > 1.16) stainedAt(az, el, glass, paint, ld, iron, pid);          // 顶上一朵玫瑰窗
         else {
@@ -37,15 +38,19 @@ export function buildDome(windows, winR) {
           if (el < .1 || (el > .62 && el < .68)) cid = v.y < .85 ? 2.0 : 4.0;      // 红带子
           iron = min(min(abs(el - .1), abs(el - .62)), min(abs(el - .68), abs(1.16 - el)));
           float seg = 3.14159 / 6.0, fu = fract((az + 1.5708) / seg); iron = min(iron, min(fu, 1.0 - fu) * seg * cw);
-          float dens = .8 + .45 * h(vec2(pid, 1.0)) + .6 * dot(v.zw, vec2(.6, .8)) + .3 * (n2(vec2(az * 60.0 + pid, el * 12.0)) - .5);
+          // 业主（2026-12-09 精致化）：远看（手机竖屏、开场）每块玻璃只有几个像素，各块随机的深浅和细细的彩绘斜纹混成一片噪点。
+          // 按一块玻璃在屏幕上有多大来收：小到看不清时，各块深浅往平均值靠，斜纹淡掉；近看照旧
+          float cellPx = S / fwEl, clear_ = smoothstep(5.0, 14.0, cellPx);
+          float dens = .8 + .45 * mix(.5, h(vec2(pid, 1.0)), clear_) + .6 * dot(v.zw, vec2(.6, .8)) * mix(.4, 1.0, clear_) + .3 * (n2(vec2(az * 60.0 + pid, el * 12.0)) - .5) * clear_;
           glass = pow(pal(cid), vec3(2.2 * max(dens, .45)));
           vec2 g = vec2(az * cw, el) * 40.0;
-          paint = .3 * (step(abs(fract(g.x + g.y) - .5), .03) + step(abs(fract(g.x - g.y) - .5), .03));
+          paint = .3 * (step(abs(fract(g.x + g.y) - .5), .03) + step(abs(fract(g.x - g.y) - .5), .03)) * smoothstep(.12, .05, fwG);
+          ld = mix(.5 * S, ld, smoothstep(3.0, 7.0, cellPx));   // 铅条细到不足一个像素时也淡掉，免得变成一片碎点
         }
         // 光：灯那一侧的玻璃亮，像炭火；别处深沉；灯本身只透出一团光晕，不透出形状，不发白
         float t = max(dot(d, normalize(uLamp)), 0.0);
         float flow = .85 + .3 * n2(vec2(az * 5.0 + uTime * .2, el * 5.0 - uTime * .13));
-        float I = (.16 + .45 * pow(t, 4.0) + .6 * pow(t, 16.0) + uAll * .9) * (.8 + .4 * h(vec2(pid, 5.0))) * flow;
+        float I = (.16 + .45 * pow(t, 4.0) + .6 * pow(t, 16.0) + uAll * .9) * (.8 + .4 * (el > 1.16 ? h(vec2(pid, 5.0)) : mix(.5, h(vec2(pid, 5.0)), smoothstep(5.0, 14.0, .075 / fwEl)))) * flow;
         vec3 col = glass * I;
         col += vec3(1.0, .5, .18) * pow(t, 30.0) * .16;
         col *= 1.0 - .8 * clamp(paint, 0.0, 1.0);
