@@ -995,8 +995,6 @@ function scheduleFrom(fromT) {
 // 结尾的声音：只有教堂钟声（业主给的录音，Pixabay：alex_jauk「midnight church bells」，截前 7 下）。火团落进钟楼时第一下，
 //   之后一下比一下轻，余音淡完；窗扇合上时越来越闷，像被关在了窗外。业主：不要曲子、不要后来那段钟声，教堂收尾。录音文件不改动，只在这里控制音量
 const END_SND = { bells: .45 };   // 业主（2026-12-07）：整体调大一点 → .33 改 .45（约 +2.7 dB，3 秒短时响度约 -27）
-// 钟声（业主）：前三下（村子亮灯）保持原来的音量，之后一下比一下轻，到第 7 下约 -10 dB，余音淡完
-const BELL_SHAPE = [[7.05, 1], [10.55, .78], [14.05, .58], [17.55, .42], [21.05, .3]];
 const endBufs = {};
 // 地址要写成字面量，打包时才会把录音收进去（原来用变量拼，正式版里找不到文件）
 const END_URL = { bells: new URL('./end-bells.wav', import.meta.url).href };
@@ -1006,32 +1004,29 @@ function scheduleEnding(fromT) {
   const T = x => startAt + x, now = ctx.currentTime + .05;
   // 窗外：窗扇合上时声音越来越闷（低通往下扫、音量收一点），像被关在了窗外
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .5; const og = ctx.createGain(); lp.connect(og); og.connect(ctx.destination);
-  lp.frequency.setValueAtTime(9000, Math.max(now, T(CLOSE0))); lp.frequency.exponentialRampToValueAtTime(650, Math.max(now + .01, T(CLOSE1)));
-  og.gain.setValueAtTime(1, Math.max(now, T(CLOSE0))); og.gain.linearRampToValueAtTime(.4, Math.max(now + .01, T(CLOSE1)));
-  const play = (name, at, gain, dest, fadeIn = 0, shape = null) => endBuf(name).then(buf => {
-    const t0 = T(at), off = Math.max(0, ctx.currentTime + .05 - t0); if (off >= buf.duration) return;
-    const s = ctx.createBufferSource(); s.buffer = buf; const g = ctx.createGain(); s.connect(g); g.connect(dest);
-    const ts = t0 + off; g.gain.setValueAtTime(fadeIn && off < fadeIn ? 0 : gain, ts); if (fadeIn && off < fadeIn) g.gain.linearRampToValueAtTime(gain, t0 + fadeIn);
-    if (shape) for (const [x, k] of shape) if (t0 + x > ts + fadeIn) g.gain.linearRampToValueAtTime(gain * k, t0 + x);   // 按文件里的时间点调音量（只往后排）
-    s.start(ts, off);
-  }).catch(e => console.warn('结尾声音', name, e));
-  play('bells', ARRIVE - .05, END_SND.bells, lp, 0, BELL_SHAPE);                    // 火团落进钟楼时第一下，每 3.5 秒一下，共 7 下：第 7 下切回窗里，余音在第 8 下之前淡完
-  // 业主（2026-12-08）：钟声一直敲到窗关好、金字写完（正常版写完 Christmas，有附加层时写完最后那一笔），然后留一段渐弱的余音，正好接字飘过来。
-  //   录音只有 7 下、不改文件：把录音里第 6 下那一个 3.5 秒（从这一下起、到下一下之前，带着前面几下的余韵）接着循环，音量和第 7 下一样，
-  //   每 3.5 秒一下照常落在拍子上；写完以后在下一下之前收住（下一下离写完不到 1.5 秒就再让它敲这一下），最后一下的余音自然淡完
+  lp.frequency.setValueAtTime(12000, Math.max(now, T(CLOSE0))); lp.frequency.exponentialRampToValueAtTime(3200, Math.max(now + .01, T(CLOSE1)));   // 关窗时只闷一点点（原来压到 650 Hz，像换了一个声音）
+  // 业主（2026-12-08）：钟声一直是正常音量，从关窗开始渐弱一点点，之后一直慢慢渐弱、但始终听得见，直到金字飘过来。
+  //   整段只用一个声音：录音从头放，放到第 7 下之前就把“第 6 下那 3.5 秒”接着循环（每 3.5 秒一下照常落在拍子上），不再另叠一层；
+  //   金字写完（正常版写完 Christmas，有附加层时写完最后那一笔）以后，字飘过来的时候再敲最后一声，余音淡完
   endBuf('bells').then(buf => {
-    const L0 = 17.55 - .03, P = 3.5, on0 = T(S7 + P);          // 第 8 下在文件之外：从这里开始循环
-    if (ctx.currentTime > on0 + 20) return;
+    const F0 = ARRIVE - .05, P = 3.5, L0 = 17.55 - .03, t0 = T(F0), B0 = T(ARRIVE);   // B0：第一下
+    let off = Math.max(0, ctx.currentTime + .05 - t0); if (off > 60) return;
+    const st = t0 + off; if (off >= L0 + P) off = L0 + (off - L0) % P;
     const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.loopStart = L0; s.loopEnd = L0 + P;
     const g = ctx.createGain(); s.connect(g); g.connect(lp);
-    const lev = END_SND.bells * BELL_SHAPE[BELL_SHAPE.length - 1][1], st = Math.max(ctx.currentTime + .05, on0 - .03 - .12);
-    g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(lev, st + .12);   // 和录音最后那点余韵衔上
-    const off = L0 - .12 + Math.max(0, st - (on0 - .03 - .12)); s.start(st, L0 + ((off - L0) % P + P) % P);
-    const cap = on0 + P * 12; g.gain.setValueAtTime(lev, cap - 3); g.gain.linearRampToValueAtTime(0, cap); s.stop(cap + .05);   // 保底：字没写完也不会一直敲
+    const v = END_SND.bells, c0 = Math.max(st, T(CLOSE0)), c1 = Math.max(c0 + .01, T(CLOSE1));
+    g.gain.setValueAtTime(v, st); g.gain.setValueAtTime(v, c0);
+    g.gain.linearRampToValueAtTime(v * .7, c1);                 // 关窗：弱一点点（约 -3 dB）
+    g.gain.setTargetAtTime(v * .3, c1, 14);                      // 之后一直慢慢往下，始终听得见
+    s.start(st, off);
+    const cap = B0 + P * 22; s.stop(cap + 3);                    // 保底：字没写完也不会一直敲（约第 23 下之后停）
+    g.gain.setValueAtTime(v * .3, cap); g.gain.linearRampToValueAtTime(0, cap + 2.9);
     END.bells = { stop() {
-      const now = ctx.currentTime; let next = on0 + Math.max(0, Math.ceil((now - on0) / P)) * P;
-      if (next - now < 1.5) next += P;                         // 写完时下一下马上就到：让它敲，余音从这一下起
-      g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(lev, now); g.gain.setValueAtTime(lev, next - .45); g.gain.linearRampToValueAtTime(0, next - .04); s.stop(next + .05);
+      // 业主（2026-12-08）：字飘的过程中还要最后一声。字在写完 0.7 秒后开始飘、飘 3.6 秒，钟每 3.5 秒一下，飘的时候总会落一下：
+      //   这一下照常敲，就是最后一声；它的余音一直留着，到再下一下之前慢慢淡完
+      const now = ctx.currentTime, fly = now + .8; const last = B0 + Math.max(0, Math.ceil((fly - B0) / P)) * P, end = last + P;
+      if (g.gain.cancelAndHoldAtTime) g.gain.cancelAndHoldAtTime(now); else { const cur = g.gain.value; g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(cur, now); }
+      g.gain.setTargetAtTime(0, end - 1.6, .45); s.stop(end + .05);   // 最后一声的余音慢慢淡掉，赶在再下一下之前收完
       END.bells = null;
     } };
   }).catch(e => console.warn('结尾钟声', e));
