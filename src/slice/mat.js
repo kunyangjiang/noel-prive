@@ -106,8 +106,8 @@ export function feltMaterial({ color = 0xf1ece2, wetAttr = false, fluff = 0, kni
       .replace('#include <color_fragment>', `#include <color_fragment>
         float fTint; float fH = feltH(fTint);
         diffuseColor.rgb *= fTint;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.7, .72, .78), clamp(vWet, 0.0, 1.0) * .85);`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .5, clamp(vWet, 0.0, 1.0));`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.6, .69, .84), clamp(vWet, 0.0, 1.0) * .9);`)   // 湿雪：发灰发蓝，像吸饱了水
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .32, clamp(vWet, 0.0, 1.0));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
           float det = dot(sx, r1); vec3 grad = sign(det) * (dFdx(fH) * r1 + dFdy(fH) * r2); normal = normalize(abs(det) * normal - grad); }`)

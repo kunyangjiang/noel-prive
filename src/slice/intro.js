@@ -14,18 +14,20 @@ function injectCss() {
   st.textContent = `
   .lv-intro{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);z-index:7;pointer-events:none;text-align:center;padding:0 3vw;white-space:nowrap;
     font-family:Georgia,"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif;color:#f4e6cc;
-    font-size:clamp(12px,3.8vw,19px);line-height:2.05;letter-spacing:.08em;text-shadow:0 1px 10px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9);transition:opacity 1.2s ease}
-  .lv-intro p{margin:0;opacity:0;transform:translateY(5px);transition:opacity 1.3s ease,transform 1.6s ease}
+    font-size:clamp(12px,3.8vw,19px);line-height:2.05;letter-spacing:.08em;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.9),0 0 24px rgba(0,0,0,.6);transition:opacity 1.2s ease}
+  .lv-intro p{margin:0;opacity:0;transform:translateY(5px);transition:opacity .8s ease,transform 1s ease}
   .lv-intro p.on{opacity:1;transform:none}
   .lv-intro p:last-child{margin-top:.5em;color:#ffe2ad}
-  .lv-intro::before{content:'';position:absolute;left:-6vw;right:-6vw;top:-2.2em;bottom:-2.2em;z-index:-1;
-    background:radial-gradient(ellipse 58% 50% at 50% 50%,rgba(12,8,5,.55),rgba(12,8,5,.3) 55%,rgba(12,8,5,0) 100%)}
+  .lv-intro::before{content:'';position:absolute;left:-8vw;right:-8vw;top:-2.6em;bottom:-2.6em;z-index:-1;
+    background:radial-gradient(ellipse 60% 52% at 50% 50%,rgba(10,7,4,.82),rgba(10,7,4,.62) 50%,rgba(10,7,4,0) 100%);
+    -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+    -webkit-mask-image:radial-gradient(ellipse 60% 52% at 50% 50%,#000 45%,transparent 100%);mask-image:radial-gradient(ellipse 60% 52% at 50% 50%,#000 45%,transparent 100%)}
   .lv-intro.out{opacity:0}`;
   document.head.appendChild(st);
 }
 
-// 一行一行浮出（间隔 0.9 秒），全部出来以后停 hold 秒，再淡出；点一下屏幕提前收起
-export function showIntro(key, { delay = 0, hold = 4.6 } = {}) {
+// 镜头停稳后调用：三行很快接连浮出（间隔 0.35 秒），从第一行出现算起一共停 hold 秒（业主 2026-12-08：先定三秒，又说太短，改五秒）；背后压一团更深的暗底并把背景虚化，字不被画面干扰，再淡出；点一下屏幕提前收起
+export function showIntro(key, { delay = 0, hold = 5 } = {}) {
   const lines = INTRO[key]; if (!lines) return { dismiss() {} };
   injectCss();
   const el = document.createElement('div'); el.className = 'lv-intro';
@@ -42,8 +44,8 @@ export function showIntro(key, { delay = 0, hold = 4.6 } = {}) {
   const early = () => { if (armed) dismiss(); };
   addEventListener('pointerdown', early, true);
   const ps = [...el.children];
-  ps.forEach((p, i) => timers.push(setTimeout(() => p.classList.add('on'), (delay + i * .9) * 1000)));
+  ps.forEach((p, i) => timers.push(setTimeout(() => p.classList.add('on'), (delay + i * .35) * 1000)));
   timers.push(setTimeout(() => { armed = true; }, (delay + 1.2) * 1000));
-  timers.push(setTimeout(dismiss, (delay + (ps.length - 1) * .9 + 1.3 + hold) * 1000));
+  timers.push(setTimeout(dismiss, (delay + hold) * 1000));
   return { dismiss };
 }

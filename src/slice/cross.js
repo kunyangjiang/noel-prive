@@ -1,7 +1,6 @@
 // 第 5 关新玩法验证白盒（交叉成形 · 叠树）。入口：?cross（&playtest 显示试玩记录）
 // 验证：灯的远近决定光道粗细、交叉结出的层会叠起来、宽的压在窄的上面会倒——这条推理链玩家能不能自己走通。不做美术。
 import { FAR_TREE_GLSL } from './farTree.js';
-import { leaveEmber, toScreen } from './ember.js';
 import { showIntro } from './intro.js';
 import * as THREE from 'three';
 import { onTap } from '../icons.js';
@@ -51,7 +50,9 @@ export function startCross(opts = {}) {
   const flash = opts.flash || null;
   // mode：start（远景，等轻触）→ intro（鹿跳进罩子、镜头推进去）→ play
   let mode = opts.arrive ? 'intro' : 'start', modeT = 0;
-  if (opts.arrive) showIntro('cross', { delay: 2 });
+  // 业主（2026-12-08）：开场介绍要等转场结束、镜头停稳了再立刻出现（原来跟着点击一起出来，镜头还在飞）
+  let introPending = false; const cardSoon = (d = .2) => { if (introPending) { introPending = false; showIntro('cross', { delay: d }); } };
+  if (opts.arrive) introPending = true;
 
   scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x1a1410, .9));
   const sun = new THREE.DirectionalLight(0xfff1dc, 1.6); sun.position.set(-1.5, 2.5, 2); scene.add(sun);
@@ -182,12 +183,6 @@ export function startCross(opts = {}) {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true }));
   halo.renderOrder = 8; halo.scale.setScalar(.36); lamp.add(halo); scene.add(lamp);
   const lampPos = new THREE.Vector3();
-  // 过关：灯里分出一小团火（玻璃偏金）落到树顶的星上——大树前五团火的最后一团
-  let ember = null;
-  function emberToStar() {
-    const tv = new THREE.Vector3();
-    ember = leaveEmber({ kind: 'glass', fly: 1.4, from: () => toScreen(lampPos, camera, tv), to: () => toScreen(tv.set(0, starTop(), 0), camera, tv) });
-  }
   // 结局那一束光：从罩顶的玫瑰窗直直落到星上（上细下宽，越往下越淡）
   const beamU = { uA: { value: 0 }, uTime: { value: 0 } };
   const topBeam = new THREE.Mesh(new THREE.CylinderGeometry(.05, .2, 1, 40, 1, true), new THREE.ShaderMaterial({
@@ -281,7 +276,7 @@ export function startCross(opts = {}) {
         setTimeout(() => { sfx.bump(); if (!fall) deerSt.hop = 1; }, (cr.landAt + .5) * 1000);
       },
       topple: (gone, why) => { pendingTopple = { gone, why }; },
-      done: () => { log.finish(); log.save(); setTimeout(() => { finT = 0; sfx.swell(); setTimeout(() => sfx.wick(1.3), 2400); emberToStar(); }, 1600); },
+      done: () => { log.finish(); log.save(); setTimeout(() => { finT = 0; sfx.swell(); setTimeout(() => sfx.wick(1.3), 2400); }, 1600); },
     },
   });
   function startTopple(gone) {
@@ -398,7 +393,7 @@ export function startCross(opts = {}) {
   const move = (e, sticky = true) => lg.drag(dirAt(e), snapAt(e, sticky));
   cv.addEventListener('pointerdown', e => {
     sfx.unlock(); if (finT < 0) sfx.music(true, undefined, 4);   // 关卡背景音乐（已经在放就接着放；过关以后不再开）
-    if (mode === 'start') { mode = 'intro'; modeT = 0; ui.querySelector('#cx-start').style.opacity = '0'; showIntro('cross', { delay: 1 }); return; }
+    if (mode === 'start') { mode = 'intro'; modeT = 0; ui.querySelector('#cx-start').style.opacity = '0'; introPending = true; return; }
     if (mode === 'intro') { if (modeT > 1.5) modeT = Math.max(modeT, INTRO_T - .6); return; }
     if (busy || finT >= 0 || auto) return;
     touched = true;
@@ -497,7 +492,6 @@ export function startCross(opts = {}) {
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; T += dt;
     log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
     if (finT >= 0) finT += dt;
-    if (ember) { ember.update(dt); if (finT > 4.9) ember.fade(.6); }
     ext.update(dt, T, { finT });
     modeT += dt;
     tb.update(dt, { show: mode === 'play' && finT < 0 && !auto });
@@ -506,7 +500,7 @@ export function startCross(opts = {}) {
     updDemo(dt);
     if (mode === 'intro') {
       if (!introFx.land && modeT > J_LAND) { introFx.land = 1; sfx.bump(); sfx.step(.35); }
-      if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; }
+      if (modeT > INTRO_T) { mode = 'play'; modeT = 0; ui.querySelector('#cx-hint').style.opacity = '.85'; cardSoon(); }
     }
     if (flash && flash.isConnected) {
       if (flash.dataset.kind === 'light') {
@@ -637,7 +631,7 @@ export function startCross(opts = {}) {
       winLoading.then(m => m.runGrandTree({ journey: true, ctx: sfx.base?.ctx || null, fromCanvas: cv, onLamp: () => sfx.music(false, 3.5), ball: (() => {   // 彩色玻璃里那颗光球：屏幕位置和光晕直径（像素），衔接时由它飞出去
           const v = lampPos.clone().project(camera), dist = camera.position.distanceTo(lampPos);
           return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, .36 / dist * innerHeight / 2 / Math.tan(camera.fov * Math.PI / 360)]; })(),
-        onFreeze: () => { alive = false; sfx.beds({}); ui.remove(); if (ember) ember.remove(); lamp.visible = false; composer.render(0); },   // 最后一帧不画光球（玻璃仍被它照亮）：光球由页面上的那颗接着飞   // 停在最后一帧（画布留着这张画，大树在底下搭）
+        onFreeze: () => { alive = false; sfx.beds({}); ui.remove(); lamp.visible = false; composer.render(0); },   // 最后一帧不画光球（玻璃仍被它照亮）：光球由页面上的那颗接着飞   // 停在最后一帧（画布留着这张画，大树在底下搭）
         onCovered: () => {
         removeEventListener('resize', resize); cv.remove();
         scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });

@@ -7,7 +7,6 @@ import { tipBox } from './tipui.js';
 import { save as saveProgress } from '../progress.js';
 import { attachExtras } from '../extras.js';
 import { showIntro } from './intro.js';
-import { leaveEmber, toScreen } from './ember.js';
 import { X, Y, dx, dy, clamp, approach } from './geom.js';
 import { createLogic2, SHELF } from './logic2.js';
 import { buildDio2 } from './dio2.js';
@@ -46,6 +45,8 @@ export function startPuppet(opts = {}) {
   const ext = attachExtras('L2', { THREE, group: dio.group, screen: dio.screenCenter });
 
   let mode = 'start', modeT = 0, hintN = 0, cut = null, lit = 0, dim = 1, tb = null, playT = 0, said = false;
+  // 业主（2026-12-08）：开场介绍要等转场结束、镜头停稳了再立刻出现（原来跟着点击一起出来，镜头还在飞）
+  let introPending = false; const cardSoon = (d = .2) => { if (introPending) { introPending = false; showIntro('puppet', { delay: d }); } };
   const startStage = clamp(opts.stage ?? ((+q.get('stage') || 1) - 1), 0, 2);
   function enterStage(i, keepLamp) {
     lg.setStage(i, keepLamp); saveProgress('L2', i);
@@ -87,8 +88,8 @@ export function startPuppet(opts = {}) {
   }
   cv.addEventListener('pointerdown', e => {
     sfx.unlock(); sfx.music(true, undefined, 2);   // 关卡背景音乐（已经在放就接着放；第几层乐器）
-    if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 300); showIntro('puppet', { delay: 1 }); return; }
-    if (mode === 'intro') { if (modeT > 1) { mode = 'play'; modeT = 0; } return; }
+    if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 300); introPending = true; return; }
+    if (mode === 'intro') { if (modeT > 1) { mode = 'play'; modeT = 0; cardSoon(1); } return; }
     if (mode !== 'play') return;
     try { cv.setPointerCapture(e.pointerId); } catch { /* 指针已经不在了 */ }
     const p = toPlane(e); if (!p) return;
@@ -137,11 +138,6 @@ export function startPuppet(opts = {}) {
     log.finish(); log.save(); sfx.swell();
     cut = { t: 0, si, last: si >= 2, swapped: false, bumps: 0 };
     mode = 'cut';
-    if (cut.last) {
-      // 油灯里分出一小团火（影偏深琥珀），先一步落进鹿要跳进去的雪景球：球从里面亮起来的时候它还在里头
-      const tv = new THREE.Vector3(), [gx, gy] = lg.S.def.globe;
-      ember = leaveEmber({ kind: 'shadow', fly: 1.1, from: () => toScreen(tv.set(X(lg.L.x), Y(lg.L.y), 0), camera, tv), to: () => toScreen(tv.set(X(gx), Y(gy - 22), 0), camera, tv) });
-    }
   }
   function updateCut(dt) {
     const c = cut; c.t += dt; const t = c.t;
@@ -171,11 +167,11 @@ export function startPuppet(opts = {}) {
   const flashEl = document.createElement('div');
   flashEl.style.cssText = 'position:fixed;inset:0;background:#e4ecf6;opacity:0;pointer-events:none;z-index:5';
   document.body.appendChild(flashEl);
-  let alive = true, ember = null;
+  let alive = true;
   function handOff() {
     alive = false; mode = 'gone';
     removeEventListener('resize', resize);
-    ui.remove(); cv.remove(); if (ember) ember.remove();
+    ui.remove(); cv.remove();
     scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.uniforms && o.material.uniforms.map && o.material.uniforms.map.value) o.material.uniforms.map.value.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
     renderer.dispose(); renderer.forceContextLoss();   // 立刻交还 WebGL 画布（Safari 不会马上回收）
     log.save();
@@ -198,7 +194,7 @@ export function startPuppet(opts = {}) {
     return out;
   }
   if (ARRIVE) {
-    mode = 'intro'; modeT = 0; lit = 1; showIntro('puppet', { delay: 2 });
+    mode = 'intro'; modeT = 0; lit = 1; introPending = true;
     ui.querySelector('.sl-start').style.display = 'none';
     arriveShot(0, shot); cam.pos.copy(shot.pos); cam.look.copy(shot.look);
   }
@@ -211,7 +207,6 @@ export function startPuppet(opts = {}) {
     log.tick(dt, { down: !!gesture, operable: mode === 'play' });
     lg.update(mode === 'play' ? dt : dt * .5, { hold: mode !== 'play' });
     if (cut) updateCut(dt);
-    if (ember) ember.update(dt);
 
     if (mode === 'play') {
       if (log.sinceState > HINT_AT[hintN] && hintN < HINT_AT.length) { hintN++; log.hint(hintN); dio.hint(hintN, lg); }
@@ -224,8 +219,8 @@ export function startPuppet(opts = {}) {
     if (ARRIVE && mode === 'intro') {
       arriveShot(modeT, shot);
       if (flashIn) { flashIn.style.opacity = String(1 - ease(modeT / 1.1)); if (modeT > 1.2) { flashIn.remove(); } }
-      if (modeT > 4) { mode = 'play'; modeT = 0; }
-    } else if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shot); if (mode === 'intro' && modeT > 5) { mode = 'play'; modeT = 0; } }
+      if (modeT > 4) { mode = 'play'; modeT = 0; cardSoon(); }
+    } else if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shot); if (mode === 'intro' && modeT > 5) { mode = 'play'; modeT = 0; cardSoon(); } }
     else gameShot(shot);
     if (cut && !cut.last) {
       // 换景时镜头往台口压低一点，像观众往前探身

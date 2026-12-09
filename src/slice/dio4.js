@@ -1,4 +1,4 @@
-// 第 4 关的微缩舞台：会流动的粉雪（逐列高度场）、裂缝、高台、石檐、冰湖、雪球、枯树。
+// 第 4 关的微缩舞台：会流动的粉雪、会流的水、冰（都是逐列高度场）、裂缝、吊桶吊桥、冰湖、雪球、枯树。
 // 粉雪只在雪径那一条带上（像一道雪垄）；地面的裂缝、高台横穿整片雪地。
 import * as THREE from 'three';
 import { X, Y, dx } from './geom.js';
@@ -6,6 +6,7 @@ import { snowMaterial, lacquer, feltMaterial, toFelt } from './mat.js';
 import { FLOOR_Y } from './world.js';
 import { G0, N, colX } from './logic4.js';
 import { createDeer } from './deer.js';
+import { waterMaterial, iceMaterial, fallMaterial, steamMaterial } from './waterIce.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const approach1 = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
@@ -40,66 +41,116 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   const groundM = F ? feltMaterial({ color: 0xd3d9e2, knit: .55 }) : snowMaterial(); if (!F) groundM.color.set(0xd9dee6);
   const ground = new THREE.Mesh(gg, groundM); ground.receiveShadow = true; ground.castShadow = true; group.add(ground);
 
-  // 粉雪：N 列 × NZ 行的高度场，每列有自己的“湿度”
-  const sv = new Float32Array(N * NZ * 3), wetA = new Float32Array(N * NZ), sidx = [];
+  // 粉雪：N 列 × NZ 行的高度场（2026-12-08 起不再有"晒黏"：晒到的雪直接化成水，和第 3 关一样）
+  const sv = new Float32Array(N * NZ * 3), sidx = [];
   for (let k = 0; k < N - 1; k++) for (let j = 0; j < NZ - 1; j++) { const a = k * NZ + j, b = (k + 1) * NZ + j, c = a + 1, d = b + 1; sidx.push(a, c, b, b, c, d); }
-  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sv, 3)); sg.setAttribute('aWet', new THREE.BufferAttribute(wetA, 1)); sg.setIndex(sidx);
-  const snowM = F ? feltMaterial({ color: 0xf4f0e8, fluff: 1, wetAttr: true }) : snowMaterial({ wetAttr: true });
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sv, 3)); sg.setIndex(sidx);
+  const snowM = F ? feltMaterial({ color: 0xf4f0e8, fluff: 1, wetAttr: true }) : snowMaterial();   // 正在化的雪：湿、发暗、绒毛塌下去
+  const wetA = new Float32Array(N * NZ); if (F) sg.setAttribute('aWet', new THREE.BufferAttribute(wetA, 1));
   const snow = new THREE.Mesh(sg, snowM); snow.castShadow = true; snow.receiveShadow = true; group.add(snow);
-  const lumpy = [...Array(N * NZ)].map((_, i) => hash(i * .37, i * .11));
-  function updateSnow(t) {
-    for (let k = 0; k < N; k++) for (let j = 0; j < NZ; j++) {
-      const z = -ZW + 2 * ZW * j / (NZ - 1), i = k * NZ + j;
-      const h = S.snow[k], w = S.wet[k];
-      const base = Y(S.gnd[k]);
-      // 晒黏的雪：倾斜的时候整块轻轻打颤，但不走（让人看出"它是黏住的"，不是没反应）
-      const sh = w > .5 && h > .25 ? shake * Math.sin(t * 46 + k * 1.7 + j * .9) * .0035 * prof(z) : 0;
-      const top = h > .25 ? base + (h / 165) * prof(z) + .002 + w * (lumpy[i] - .5) * .012 * Math.min(1, h / 4) + sh : base - .01;
-      sv[i * 3] = X(colX(k)); sv[i * 3 + 1] = top; sv[i * 3 + 2] = z * (1 + (h > .25 ? 0 : 0));
-      wetA[i] = w;
-    }
-    sg.attributes.position.needsUpdate = true; sg.attributes.aWet.needsUpdate = true; sg.computeVertexNormals();
+  // 冰和水：同样的条带高度场，叠在地面（冰）和雪（水）上面。水面平一些，只在条带边上收下去
+  const profW = z => sm(ZW, ZW * .78, Math.abs(z));
+  function layer(mat, shadow) {
+    const v = new Float32Array(N * NZ * 3), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(v, 3)); g.setIndex(sidx);
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.castShadow = shadow; m.frustumCulled = false; group.add(m); return { v, g, m };
   }
-  let shake = 0;
-  updateSnow(0);
+  // 业主（2026-12-08）：水和冰原来也是毛毡，只靠颜色分，"完全不像化水，也不像结冰"——换成滴胶一样的水、磨砂玻璃一样的冰（见 waterIce.js）
+  const iceM = iceMaterial(), waterM = waterMaterial();
+  const iceL = layer(iceM, true), waterL = layer(waterM, false);
+  const frostA = new Float32Array(N * NZ), flowA = new Float32Array(N * NZ), thawA = new Float32Array(N * NZ);
+  waterL.g.setAttribute('aFrost', new THREE.BufferAttribute(frostA, 1)); waterL.g.setAttribute('aFlow', new THREE.BufferAttribute(flowA, 1));
+  iceL.g.setAttribute('aThaw', new THREE.BufferAttribute(thawA, 1));
+  const frost = new Float32Array(N), thaw = new Float32Array(N), wetS = new Float32Array(N);   // 每列：正在结冰 / 正在化冰 / 雪正在化
+  function updateLayers() {
+    for (let k = 0; k < N; k++) for (let j = 0; j < NZ; j++) {
+      const z = -ZW + 2 * ZW * j / (NZ - 1), i = k * NZ + j, x = X(colX(k));
+      const g0 = S.gnd[k], ice = S.ice[k], sn = S.snow[k], w = S.water[k];
+      // 地面 → 冰 → 雪 → 水。冰压在最下面、不跟着别的东西动（业主 2026-12-08：结成冰以后左右斜球，冰层居然会变形——原来冰画在会流的水上面）。
+      // 结冰看得出来靠水面上长霜花（waterIce.js），不再把冰画到水上面
+      const g = Y(g0);
+      const iceTop = ice > .2 ? g + (ice / 165) * prof(z) + .002 * prof(z) : g - .012;
+      const base = ice > .2 ? iceTop : g;
+      const snowTop = sn > .25 ? base + (sn / 165) * prof(z) + .002 : base - .01;
+      const wv = Math.max(0, w - 1.2);   // 一两个单位的薄水不画成水面（地上看着是湿的就够了）
+      // 水渗在雪里往下流（规则里雪不挡水）：水面从冰面/地面算起，比雪面低就藏在雪里看不见（像湿雪），漫过雪面才露出来
+      let wTop = wv > .1 ? base + (wv / 165) * prof(z) + .003 * prof(z) : base - .012;   // 边上像雪一样圆着收下去
+      // 业主（2026-12-08）：水流去桶里没什么表现力——薄薄一层正在流的水原来不画。现在画成一道窄窄的、弯弯曲曲的小水流
+      const fl = Math.abs(S.flux[k]);
+      // 正在顺坡淌的水（不深）一律画成小水流：水多就宽一点、厚一点，不摊成一整片
+      const streamy = fl > .04 && w > .03 && w < 5;
+      if (streamy) {
+        const zc = Math.sin(colX(k) * .09) * .05 + Math.sin(colX(k) * .23 + 1) * .02, wd = .07 + .05 * Math.min(1, w / 4);
+        const sp = sm(wd, wd * .35, Math.abs(z - zc)) * Math.min(1, fl * 6);
+        const sb = sn > .25 ? snowTop - .001 : base;   // 雪正在化：化出来的水在雪面上淌成一道道蓝的细流
+        wTop = sp > .02 ? sb + ((.8 + Math.min(2.5, w * .6) + 1.2 * Math.min(1, fl * 2)) / 165) * sp + .0025 : base - .012;
+      }
+      frostA[i] = frost[k]; flowA[i] = S.flux[k] * (wv > .1 && !streamy ? prof(z) : 1); thawA[i] = thaw[k]; wetA[i] = Math.min(1, wetS[k]);
+      sv[i * 3] = x; sv[i * 3 + 1] = snowTop; sv[i * 3 + 2] = z;
+      iceL.v[i * 3] = x; iceL.v[i * 3 + 1] = iceTop; iceL.v[i * 3 + 2] = z;
+      waterL.v[i * 3] = x; waterL.v[i * 3 + 1] = wTop; waterL.v[i * 3 + 2] = z;
+    }
+    sg.attributes.position.needsUpdate = true; sg.computeVertexNormals();
+    iceL.g.attributes.position.needsUpdate = true; iceL.g.computeVertexNormals();
+    waterL.g.attributes.position.needsUpdate = true; waterL.g.computeVertexNormals();
+    waterL.g.attributes.aFrost.needsUpdate = waterL.g.attributes.aFlow.needsUpdate = iceL.g.attributes.aThaw.needsUpdate = true;
+    if (sg.attributes.aWet) sg.attributes.aWet.needsUpdate = true;
+  }
+  updateLayers();
 
-  // 业主（2026-12-08）：很多人不懂"为什么晒了雪就不滑"。原理（雪晒暖了化一点、黏住；冷的是干粉、一斜就滑）要在画面上看得出来：
-  //  ① 刚晒黏的那一刻冒一缕很淡的热气；② 晒黏的雪面上有一颗颗小水珠在闪；③ 倾斜时黏雪整块打颤、只掉几粒，干雪照常整片泻下去
   const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
-  // 水珠：雪是白的，只加亮看不出来——画成一颗小透镜：亮芯 + 一圈深一点的边
-  const beadTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
-    g.beginPath(); g.arc(16, 16, 12, 0, 7); g.fillStyle = 'rgba(70,96,130,.55)'; g.fill();
-    const r = g.createRadialGradient(13, 12, 0, 16, 16, 11); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(225,238,250,.9)'); r.addColorStop(1, 'rgba(150,180,215,.2)');
-    g.beginPath(); g.arc(16, 16, 10, 0, 7); g.fillStyle = r; g.fill(); return new THREE.CanvasTexture(c); })();
-  const BPC = 3, BN = N * BPC, bpos = new Float32Array(BN * 3), bcol = new Float32Array(BN * 4), bz = new Float32Array(BN), bdx = new Float32Array(BN), bph = new Float32Array(BN);
-  for (let i = 0; i < BN; i++) { bz[i] = (hash(i * .73, 1.3) - .5) * ZW * 1.3; bdx[i] = (hash(i * .29, 4.1) - .5) * 3.5; bph[i] = hash(i * .51, 7.7) * 6.28; }
-  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(bpos, 3)); bg.setAttribute('color', new THREE.BufferAttribute(bcol, 4));
-  const beads = new THREE.Points(bg, new THREE.PointsMaterial({ size: F ? .034 : .028, map: beadTex, vertexColors: true, transparent: true, depthWrite: false }));
-  beads.frustumCulled = false; group.add(beads);
-  const SN = 48, spos = new Float32Array(SN * 3), scol = new Float32Array(SN * 3), svel = new Float32Array(SN * 3), slife = new Float32Array(SN);
-  const stg = new THREE.BufferGeometry(); stg.setAttribute('position', new THREE.BufferAttribute(spos, 3)); stg.setAttribute('color', new THREE.BufferAttribute(scol, 3));
-  const steam = new THREE.Points(stg, new THREE.PointsMaterial({ size: .07, map: dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  steam.frustumCulled = false; group.add(steam);
+  // 水汽：雪和冰化的地方冒出来，慢慢往上飘、散开（业主 2026-12-08：冰在不注意的时候化了，要看得出来）
+  const SN = 96, spos = new Float32Array(SN * 3), svel = new Float32Array(SN * 3), slife = new Float32Array(SN), sseed = new Float32Array(SN);
+  const stg = new THREE.BufferGeometry(); stg.setAttribute('position', new THREE.BufferAttribute(spos, 3)); stg.setAttribute('aLife', new THREE.BufferAttribute(slife, 1)); stg.setAttribute('aSeed', new THREE.BufferAttribute(sseed, 1));
+  const steamM = steamMaterial(), steam = new THREE.Points(stg, steamM);
+  steam.frustumCulled = false; steam.renderOrder = 3; group.add(steam);
   let si = 0;
-  const wisp = (x, y, z) => { const i = si++ % SN; spos[i * 3] = x; spos[i * 3 + 1] = y; spos[i * 3 + 2] = z; svel[i * 3] = (Math.random() - .5) * .02; svel[i * 3 + 1] = .05 + Math.random() * .04; svel[i * 3 + 2] = (Math.random() - .5) * .02; slife[i] = 1; };
-  const prevWet = new Float32Array(N);
+  const wisp = (x, y, z) => { const i = si++ % SN; spos[i * 3] = x; spos[i * 3 + 1] = y; spos[i * 3 + 2] = z; svel[i * 3] = (Math.random() - .5) * .03; svel[i * 3 + 1] = .05 + Math.random() * .05; svel[i * 3 + 2] = (Math.random() - .5) * .03; slife[i] = 1; sseed[i] = Math.random(); };
+  // 流动的水：水面上一颗颗亮点顺着水流的方向走；从崖口落进吊桶的水也是一串亮点
+  const GN = 120, gpos = new Float32Array(GN * 3), gcol = new Float32Array(GN * 3), gvel = new Float32Array(GN * 2), glife = new Float32Array(GN);
+  const glg = new THREE.BufferGeometry(); glg.setAttribute('position', new THREE.BufferAttribute(gpos, 3)); glg.setAttribute('color', new THREE.BufferAttribute(gcol, 3));
+  const glints = new THREE.Points(glg, new THREE.PointsMaterial({ size: .03, map: dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glints.frustumCulled = false; group.add(glints);
+  let gi = 0;
+  const glint = (x, y, z, vx, vy) => { const i = gi++ % GN; gpos[i * 3] = x; gpos[i * 3 + 1] = y; gpos[i * 3 + 2] = z; gvel[i * 2] = vx; gvel[i * 2 + 1] = vy; glife[i] = 1; };
 
-  // 石檐（4-2）
-  S.rocks.forEach(r => {
-    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(r.map(([x, y]) => new THREE.Vector2(X(x), Y(y)))), F ? { depth: .34, bevelEnabled: true, bevelSize: .02, bevelThickness: .03, bevelSegments: 5, curveSegments: 6 } : { depth: .4, bevelEnabled: true, bevelSize: .008, bevelThickness: .01, bevelSegments: 1 });
-    geo.translate(0, 0, F ? -.29 : -.32); // 和第 3 关一样：石头在鹿的小路后面
-    const m = new THREE.Mesh(geo, M(lacquer(F ? 0x8b8580 : 0x77726c, .92))); m.castShadow = true; m.receiveShadow = true; group.add(m);
-    const cw = X(r[1][0]) - X(r[0][0]) + .02, cap = new THREE.Mesh(F ? new RoundedBoxGeometry(cw + .03, .03, .4, 4, .014) : new THREE.BoxGeometry(cw, .016, .4), M(snowMaterial())); cap.position.set((X(r[0][0]) + X(r[1][0])) / 2, Y(r[0][1]) + .009, -.12); cap.castShadow = true; group.add(cap);
-  });
+  // 吊桶、滑轮、绳子、吊桥（4-2）
+  let rig = null;
+  if (S.bucket) {
+    const wood = M(lacquer(0x8a6440, .7)), dark = M(lacquer(0x5b4632, .8)), rope = new THREE.LineBasicMaterial({ color: 0xd8c49a });
+    const B = S.bucket, mx = (B.x0 + B.x1) / 2 + 2, bw = (B.x1 - B.x0 + 2) / 165, bh = 22 / 165;
+    const bucket = new THREE.Group(); group.add(bucket);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(bw / 2, bw / 2 * .82, bh, 16, 1, true), wood); shell.material.side = THREE.DoubleSide; shell.castShadow = true; bucket.add(shell);
+    const bottom = new THREE.Mesh(new THREE.CircleGeometry(bw / 2 * .82, 16), wood); bottom.rotation.x = -Math.PI / 2; bottom.position.y = -bh / 2; bucket.add(bottom);
+    [-.3, .1].forEach(f => { const hoop = new THREE.Mesh(new THREE.TorusGeometry(bw / 2 * (1 - (f + .5) * .18) + .002, .0025, 6, 20), dark); hoop.rotation.x = Math.PI / 2; hoop.position.y = f * bh; bucket.add(hoop); });
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(bw / 2, .0022, 6, 20, Math.PI), dark); handle.position.y = bh / 2; bucket.add(handle);
+    const fillMs = { ice: iceM, snow: snowM, water: waterM };
+    const fills = ['ice', 'snow', 'water'].map(name => { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 16), fillMs[name]); m.visible = false; bucket.add(m); return { name, m }; });
+    const pulley = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .03, 16), M(lacquer(0x3a3a40, .5))); pulley.rotation.x = Math.PI / 2; pulley.position.set(X(184), Y(G0 + 2), 0); group.add(pulley);
+    const peg = new THREE.Mesh(new THREE.BoxGeometry(.03, .08, .05), dark); peg.position.set(X(180), Y(G0 + 8), -.04); group.add(peg);
+    const Br = S.bridge, len = Br.len / 165;
+    const bridge = new THREE.Group(); bridge.position.set(X(Br.hx), Y(G0), 0); group.add(bridge);
+    const deck = new THREE.Group(); bridge.add(deck);   // 沿着 -x 铺开，绕铰链转
+    for (let i = 0; i < 8; i++) { const pl = new THREE.Mesh(F ? new RoundedBoxGeometry(len / 8 * .9, .03, .3, 3, .008) : new THREE.BoxGeometry(len / 8 * .9, .03, .3), i % 2 ? wood : M(lacquer(0x7d5a3a, .7))); pl.position.set(-(i + .5) * len / 8, -.015, 0); pl.castShadow = true; pl.receiveShadow = true; deck.add(pl); }
+    [-.14, .14].forEach(z => { const rail = new THREE.Mesh(new THREE.BoxGeometry(len, .012, .012), dark); rail.position.set(-len / 2, .003, z); deck.add(rail); });
+    const prop = new THREE.Mesh(new THREE.CylinderGeometry(.012, .015, 60 / 165, 8), dark); prop.position.set(X(Br.hx + 30), Y(G0 - 30), 0); prop.castShadow = true; group.add(prop);
+    const ropeG = new THREE.BufferGeometry(); ropeG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 4), 3));
+    const ropeL = new THREE.Line(ropeG, rope); ropeL.frustumCulled = false; group.add(ropeL);
+    // 从崖口落进桶里的一道水柱（细、透亮，水纹往下跑），粗细跟着流量
+    const fallM = fallMaterial(), fall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true), fallM); fall.visible = false; fall.frustumCulled = false; group.add(fall);
+    rig = { bucket, fills, bridge, ropeG, mx, bw, bh, len, fall, fallM, fallA: 0 };
+  }
   // 冰湖（4-3）
-  let pondM = null, pondIce = null;
+  let pondM = null, pondIce = null, pondFrost = null, pondThaw = null, pondFr = 0, pondTh = 0;
   if (S.pond) {
-    pondM = F ? feltMaterial({ color: 0x3a6c98, sheen: .6 }) : new THREE.MeshStandardMaterial({ color: 0x3a6c98, roughness: .1, transparent: true, opacity: .92 });
-    if (F) pondM.clearcoat = .02;   // 每帧都会设成 .02 以上：一开始就打开清漆层，预热时编出来的着色器才是这一个
-    const p = new THREE.Mesh(new THREE.CircleGeometry(1, 40), pondM); p.rotation.x = -Math.PI / 2;
+    // 业主（2026-12-08）：湖和第 2、3 段的水和冰用同一套材料（原来还是毛毡，同一个玻璃球里前后不一致）：
+    // 水面是滴胶，冻的时候先长霜花；冻上以后盖上一层磨砂玻璃一样的冰，化的时候冰面先湿亮
+    pondM = waterMaterial();
+    const pg = new THREE.CircleGeometry(1, 40), nv = pg.attributes.position.count;
+    pondFrost = new THREE.BufferAttribute(new Float32Array(nv), 1); pg.setAttribute('aFrost', pondFrost); pg.setAttribute('aFlow', new THREE.BufferAttribute(new Float32Array(nv), 1));
+    const p = new THREE.Mesh(pg, pondM); p.rotation.x = -Math.PI / 2;
     p.scale.set((X(S.pond.x1) - X(S.pond.x0)) / 2 + .02, .4, 1); p.position.set(X((S.pond.x0 + S.pond.x1) / 2), FLOOR_Y - .012, 0); p.receiveShadow = true; group.add(p);
-    const c = document.createElement('canvas'); c.width = c.height = 256; const g2 = c.getContext('2d'); g2.strokeStyle = 'rgba(255,255,255,.75)'; g2.lineWidth = 1.2; for (let i = 0; i < 40; i++) { let x = Math.random() * 256, y = Math.random() * 256; g2.beginPath(); g2.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (Math.random() - .5) * 60; y += (Math.random() - .5) * 60; g2.lineTo(x, y); } g2.stroke(); }
-    pondIce = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false }));
+    const ig = new THREE.CircleGeometry(1, 40); pondThaw = new THREE.BufferAttribute(new Float32Array(nv), 1); ig.setAttribute('aThaw', pondThaw);
+    pondIce = new THREE.Mesh(ig, iceMaterial()); pondIce.material.opacity = 0;
     pondIce.rotation.x = -Math.PI / 2; pondIce.scale.copy(p.scale); pondIce.position.copy(p.position); pondIce.position.y += .002; group.add(pondIce);
   }
   // 枯树（4-3）：倒下来横在裂缝上
@@ -133,8 +184,16 @@ export function buildDio4(S, { style = 'wood' } = {}) {
 
   function update(lg, dt, t, sunAmt) {
     const tick = true, dtA = dt; // 试玩后去掉了定格节奏：会被当成掉帧
-    if (tick) updateSnow(t);
-    [groundM, snowM].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
+    // 每列的状态慢慢跟上：冷下来、有水 → 霜花一点点长满；暖起来、有冰 → 冰面湿亮；雪正在化 → 湿
+    const cold = lg.W.T < -.3, warm = lg.W.T > .3;
+    for (let k = 0; k < N; k++) {
+      // 霜花跟着真的冻的进度走：冻到一半（冰比水多、鹿能踩了）就铺满
+      frost[k] = approach1(frost[k], cold && S.water[k] > .3 ? Math.min(1, 2 * S.ice[k] / (S.ice[k] + S.water[k] + .01) + .15) : 0, cold ? 5 : 3, dt);
+      thaw[k] = approach1(thaw[k], warm && S.ice[k] > .2 ? 1 : 0, warm ? 2 : 1.2, dt);
+      wetS[k] = approach1(wetS[k], S.snow[k] > .2 && S.melt[k] > 0 ? 1 : S.water[k] > .5 && S.snow[k] > .2 ? .7 : 0, 3, dt);
+    }
+    if (tick) updateLayers();
+    [groundM, snowM, waterM, iceM].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
     // 流动的地方扬起雪粉
     for (let k = 0; k < N; k++) {
       const d = S.snow[k] - prevSnow[k];
@@ -146,32 +205,32 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       pvel[i * 3 + 1] -= dt * .5; ppos[i * 3] += pvel[i * 3] * dt; ppos[i * 3 + 1] += pvel[i * 3 + 1] * dt; ppos[i * 3 + 2] += pvel[i * 3 + 2] * dt; plife[i] -= dt * 1.4;
     }
     pg.attributes.position.needsUpdate = true;
-    // 晒黏：热气、水珠、打颤、掉几粒
-    const tilt = lg.W.tilt, down = Math.sign(tilt) || 1;   // 往哪边倾，雪就往哪边滑（和流雪同一个方向）
-    shake = approach1(shake, Math.min(1, Math.abs(lg.W.tiltVel || 0) * .8 + (Math.abs(tilt) > .25 ? .35 : 0)), 8, dt);
-    for (let k = 0; k < N; k++) {
-      const w = S.wet[k], h = S.snow[k];
-      if (prevWet[k] < .5 && w >= .5 && h > 1 && Math.random() < .55) wisp(X(colX(k)), Y(S.gnd[k] - h) + .01, (Math.random() - .5) * .3);
-      prevWet[k] = w;
-      // 黏雪的边上（下坡那一侧是空的或是干雪）偶尔掉下一两粒：看得出它在使劲，但整块不走
-      const nb = k + down;
-      if (w > .5 && h > 2 && Math.abs(tilt) > .3 && nb >= 0 && nb < N && (S.snow[nb] < h * .5 || S.wet[nb] < .5) && Math.random() < dt * 2.5) puff(X(colX(k)), Y(S.gnd[k] - h) + .004, (Math.random() - .5) * .3, down * .12, .05);
-      for (let q = 0; q < BPC; q++) {
-        const i = k * BPC + q, z = bz[i], px = colX(k) + bdx[i];
-        const on = Math.min(1, Math.max(0, (w - .35) / .5)) * (h > 1.5 ? 1 : 0) * prof(z);
-        const tw = .35 + .65 * Math.max(0, Math.sin(t * (1.4 + q * .5) + bph[i])) ** 3;
-        bpos[i * 3] = X(px); bpos[i * 3 + 1] = Y(S.gnd[k]) + (h / 165) * prof(z) + .014;   // 黏雪表面有 ±.006 的起伏：抬高一点，不然水珠埋在雪里 bpos[i * 3 + 2] = z;
-        const c = .75 + .25 * tw; bcol[i * 4] = c; bcol[i * 4 + 1] = c; bcol[i * 4 + 2] = c; bcol[i * 4 + 3] = on * (.55 + .45 * tw);
-      }
+    // 化的地方冒水汽
+    for (let k = 0; k < N; k++) if (S.melt[k] > 0 && Math.random() < Math.min(.35, S.melt[k] * 2)) wisp(X(colX(k)) + (Math.random() - .5) * .02, Y(S.gnd[k] - S.ice[k] - Math.max(S.snow[k], S.water[k])) + .01, (Math.random() - .5) * .3);
+    // 水流：亮点顺着流向在水面上走
+    for (let k = 0; k < N; k++) { const f = S.flux[k]; if (Math.abs(f) > .06 && Math.random() < Math.abs(f) * dt * 30) glint(X(colX(k)), Y(S.gnd[k] - S.ice[k] - Math.max(S.snow[k], 1, S.water[k])) + .006, (Math.random() - .5) * .3, Math.sign(f) * (.12 + Math.random() * .08), 0); }
+    for (let i = 0; i < GN; i++) {
+      if (glife[i] <= 0) { gcol[i * 3] = gcol[i * 3 + 1] = gcol[i * 3 + 2] = 0; continue; }
+      glife[i] -= dt / .7; gpos[i * 3] += gvel[i * 2] * dt; gvel[i * 2 + 1] -= gvel[i * 2 + 1] ? dt * 1.2 : 0; gpos[i * 3 + 1] += gvel[i * 2 + 1] * dt;
+      if (!gvel[i * 2 + 1]) { const px = dx(gpos[i * 3]), k = Math.max(0, Math.min(N - 1, Math.round((px - colX(0)) / 4))); gpos[i * 3 + 1] = Y(S.gnd[k] - S.ice[k] - Math.max(S.snow[k], 1, S.water[k])) + .006; if (S.water[k] < .3 && !(S.flux[k])) glife[i] = 0; }
+      const a = Math.sin(Math.max(0, glife[i]) * Math.PI) * .7; gcol[i * 3] = a * .85; gcol[i * 3 + 1] = a * .95; gcol[i * 3 + 2] = a;
     }
-    bg.attributes.position.needsUpdate = true; bg.attributes.color.needsUpdate = true;
+    glg.attributes.position.needsUpdate = true; glg.attributes.color.needsUpdate = true;
+    if (rig) updateRig(dt, t);
     for (let i = 0; i < SN; i++) {
-      if (slife[i] <= 0) { scol[i * 3] = scol[i * 3 + 1] = scol[i * 3 + 2] = 0; continue; }
-      slife[i] -= dt / 1.8; spos[i * 3] += svel[i * 3] * dt; spos[i * 3 + 1] += svel[i * 3 + 1] * dt; spos[i * 3 + 2] += svel[i * 3 + 2] * dt;
-      const l = Math.max(0, slife[i]), a = Math.sin(l * Math.PI) * .13; scol[i * 3] = a; scol[i * 3 + 1] = a; scol[i * 3 + 2] = a * 1.02;
+      if (slife[i] <= 0) { slife[i] = 0; continue; }
+      slife[i] -= dt / 2.4; svel[i * 3 + 1] *= Math.exp(-.4 * dt);   // 越飘越慢，散开
+      spos[i * 3] += (svel[i * 3] + Math.sin(t * 1.3 + sseed[i] * 9) * .012) * dt; spos[i * 3 + 1] += svel[i * 3 + 1] * dt; spos[i * 3 + 2] += svel[i * 3 + 2] * dt;
     }
-    stg.attributes.position.needsUpdate = true; stg.attributes.color.needsUpdate = true;
-    if (pondM) { const ice = S.pond.ice; pondM.color.set(0x3a6c98).lerp(new THREE.Color(0xbfe0ef), ice); if (F) { pondM.roughness = 1 - ice * .5; pondM.clearcoat = .02 + ice * .98; pondM.clearcoatRoughness = .12; } else pondM.roughness = .1 + ice * .18; pondIce.material.opacity = ice * .55; }
+    steamM.uniforms.uTime.value = t; steamM.uniforms.uH.value = window.innerHeight * Math.min(2, window.devicePixelRatio || 1);
+    stg.attributes.position.needsUpdate = true; stg.attributes.aLife.needsUpdate = true;
+    if (pondM) {
+      const ice = S.pond.ice;
+      pondFr = approach1(pondFr, cold ? Math.min(1, ice * 1.6) : ice, 4, dt); pondTh = approach1(pondTh, warm && ice > .02 ? 1 : 0, 2, dt);
+      pondFrost.array.fill(pondFr); pondFrost.needsUpdate = true; pondThaw.array.fill(pondTh); pondThaw.needsUpdate = true;
+      pondIce.material.opacity = .9 * sm(.55, 1, ice); pondIce.visible = ice > .5;
+      [pondM, pondIce.material].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
+    }
     if (tree) tree.rotation.z = -S.tree.fall * Math.PI / 2 * (1 - .04);
     if (ball && tick) {
       const B = S.ball, r = B.r / 165;
@@ -185,10 +244,41 @@ export function buildDio4(S, { style = 'wood' } = {}) {
     hintA = Math.max(0, hintA - dt * .4);
     hintGlow.position.set(X(hintX), Y(lg.surf(hintX)) + .04, .05); hintGlow.material.opacity = hintA * .35 * (.6 + .4 * Math.sin(t * 5)); hintGlow.scale.setScalar(1 + (1 - hintA) * 1.5);
   }
+  function updateRig(dt, t) {
+    const B = S.bucket, Br = S.bridge;
+    const bTop = G0 + 14 + 34 * B.drop + (B.creak > 0 ? Math.sin(t * 40) * .6 : 0);
+    rig.bucket.position.set(X(rig.mx), Y(bTop) - rig.bh / 2, 0);
+    // 桶里的东西：冰在下、雪在中、水在上，按量画高（满 = 需要的 1.6 倍）
+    const tot = S.need * 1.6, inner = rig.bh * .9; let y = -rig.bh / 2 + .002;
+    rig.fills.forEach(({ name, m }) => { const h = Math.min(inner, B[name] / tot * inner); m.visible = h > .002; if (m.visible) { const r = rig.bw / 2 * (.78 + .17 * ((y + rig.bh / 2 + h / 2) / rig.bh)); m.scale.set(r, h, r); m.position.y = y + h / 2; y += h; } });
+    // 桥：铰链在对岸崖口；a = π/2 竖直，a = 0 平躺搭到这边
+    rig.bridge.rotation.z = -Br.a;
+    // 绳子：桥头 → 滑轮 → 桶
+    const tipX = X(Br.hx) - Math.cos(Br.a) * rig.len, tipY = Y(G0) + Math.sin(Br.a) * rig.len;
+    const p = rig.ropeG.attributes.position.array;
+    p.set([tipX, tipY, 0, X(184) + .01, Y(G0 + 2) + .02, 0, X(184) + .02, Y(G0 + 2), 0, X(rig.mx), Y(bTop) + .02, 0]); rig.ropeG.attributes.position.needsUpdate = true;
+    // 从崖口落进桶里的雪和水
+    const lipX = X(186), lipY = Y(G0) - .005;
+    if (S.inflow.snow > 0 && Math.random() < Math.min(1, S.inflow.snow * 2)) puff(lipX + Math.random() * .02, lipY, (Math.random() - .5) * .2, .05, -.1);
+    rig.fallA = approach1(rig.fallA, Math.min(1, S.inflow.water * 25), S.inflow.water > 0 ? 8 : 2.5, dt);
+    const surfY = Y(bTop) - rig.bh / 2 + Math.max(.004, (B.water + B.ice + B.snow) / (S.need * 1.6) * rig.bh * .9), fx0 = lipX + .006;
+    rig.fall.visible = rig.fallA > .03;
+    if (rig.fall.visible) {
+      // 水冲出崖口带着一点往前的劲：从崖口斜着落到桶中间偏左
+      const r = .004 + .007 * rig.fallA, x1 = X(rig.mx) - rig.bw * .15, h = Math.hypot(x1 - fx0, lipY - surfY);
+      rig.fall.scale.set(r, Math.max(.005, h), r * .8); rig.fall.position.set((fx0 + x1) / 2, (lipY + surfY) / 2, 0);
+      rig.fall.rotation.z = Math.atan2(x1 - fx0, lipY - surfY);
+      rig.fallM.userData.uniforms.uTime.value = t; rig.fallM.userData.uniforms.uA.value = rig.fallA;
+      // 落进桶里溅起来的水花
+      if (Math.random() < rig.fallA * .9) glint(X(rig.mx) - rig.bw * .15 + (Math.random() - .5) * .012, surfY + .003, (Math.random() - .5) * .1, (Math.random() - .5) * .08, .1 + Math.random() * .12);
+    }
+  }
   function hint(n, lg) {
     hintA = 1;
     const d = lg.deer;
     hintX = d.why === 'crack' ? (S.ball ? S.ball.x : 290) : d.x + 30;
   }
-  return { group, update, hint, deer, ball, lookAtCam() { deerLook = 1.8; }, puff, dispose() { group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } };
+  // 预热时把平时藏着的东西（落进桶里的水柱、桶里的雪/水/冰）临时显示出来：compile 只编看得见的东西
+  const warmShow = v => { if (rig) { rig.fall.visible = v; rig.fills.forEach(f => f.m.visible = v); } if (pondIce) pondIce.visible = v; };
+  return { group, update, hint, deer, ball, warmShow, lookAtCam() { deerLook = 1.8; }, puff, dispose() { group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } };
 }

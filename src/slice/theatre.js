@@ -14,7 +14,6 @@ import { createLog, showSummary } from '../greybox/log.js';
 import { injectCss } from './main.js';
 import { attachExtras } from '../extras.js';
 import { showIntro } from './intro.js';
-import { leaveEmber, toScreen } from './ember.js';
 
 const NAMES = ['1-1 窗帘', '1-2 雪景球'];
 const HINT_AT = [30, 55, 85];
@@ -82,6 +81,8 @@ export function startTheatre(opts = {}) {
   const ext = attachExtras('L1', { THREE, group: dio.group, lamp: () => lg.L });
 
   let mode = 'start', modeT = 0, hintN = 0, fin = null, segI = 0;
+  // 业主（2026-12-08）：开场介绍要等转场结束、镜头停稳了再立刻出现（原来跟着点击一起出来，镜头还在飞）
+  let introPending = false; const cardSoon = (d = .2) => { if (introPending) { introPending = false; showIntro('theatre', { delay: d }); } };
   log.begin(101, NAMES[0]);
 
   // ---------- 镜头 ----------
@@ -129,8 +130,8 @@ export function startTheatre(opts = {}) {
   }
   cv.addEventListener('pointerdown', e => {
     sfx.unlock(); sfx.music(true, undefined, 1);   // 关卡背景音乐（已经在放就接着放；第几层乐器）
-    if (mode === 'start') { mode = 'intro'; modeT = 0; $('.sl-start').classList.add('gone'); showIntro('theatre', { delay: 1 }); return; }
-    if (mode === 'intro') { if (modeT > 2.6) { mode = 'play'; modeT = 0; } return; }
+    if (mode === 'start') { mode = 'intro'; modeT = 0; $('.sl-start').classList.add('gone'); introPending = true; return; }
+    if (mode === 'intro') { if (modeT > 2.6) { mode = 'play'; modeT = 0; cardSoon(1); } return; }
     if (mode !== 'play') return;
     try { cv.setPointerCapture(e.pointerId); } catch { /* 指针已经不在了 */ }
     const p = toPlane(e); if (!p) return;
@@ -160,7 +161,7 @@ export function startTheatre(opts = {}) {
   if (PLAYTEST) $('.sl-pt').onclick = () => showSummary(log);
   // 从开场的窗穿过来：不再等「轻触，开幕」，那片暖光收进台口，大幕直接拉开
   if (opts.arrive) {
-    mode = 'intro'; modeT = 0; $('.sl-start').style.display = 'none'; showIntro('theatre', { delay: 2.2 });
+    mode = 'intro'; modeT = 0; $('.sl-start').style.display = 'none'; introPending = true;
     const fl = opts.flash;
     if (fl) {
       const t0 = performance.now(); fl.style.backgroundColor = 'transparent';
@@ -179,13 +180,7 @@ export function startTheatre(opts = {}) {
   const flashEl = document.createElement('div');
   flashEl.style.cssText = `position:fixed;inset:0;background:${AMBER};opacity:0;pointer-events:none;z-index:5`;
   document.body.appendChild(flashEl);
-  function beginFinale() {
-    log.finish(); log.save(); fin = { t: 0, x0: null };
-    // 灯笼里分出一小团火（纸的奶油色），落进窗台上的雪景球，灯笼飞走以后它还在那儿亮着
-    const tv = new THREE.Vector3(), gp = new THREE.Vector3();
-    ember = leaveEmber({ kind: 'paper', delay: .3, from: () => toScreen(tv.set(X(lg.L.x), Y(lg.L.y), lampZ), camera, tv), to: () => { dio.globe.group.getWorldPosition(gp); return toScreen(gp, camera, gp); } });
-  }
-  let ember = null;
+  function beginFinale() { log.finish(); log.save(); fin = { t: 0, x0: null }; }
   let lampZ = Z.lamp, glow = 0, skyA = 1, room = 1;
   function updateFinale(dt) {
     const f = fin; f.t += dt; const t = f.t;
@@ -205,7 +200,7 @@ export function startTheatre(opts = {}) {
   function handOff() {
     alive = false; mode = 'gone';
     removeEventListener('resize', resize);
-    ui.remove(); cv.remove(); if (ember) ember.remove();
+    ui.remove(); cv.remove();
     scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { ['map', 'roughnessMap', 'metalnessMap'].forEach(k => o.material[k] && o.material[k].dispose()); o.material.dispose(); } });
     renderer.dispose(); renderer.forceContextLoss();   // 立刻交还 WebGL 画布（Safari 不会马上回收）
     log.save();
@@ -227,12 +222,11 @@ export function startTheatre(opts = {}) {
     if (mode === 'intro') {
       show = ease((modeT - .4) / 2.6);
       if (modeT > 1.3 && !lg.L.lit) { lg.light(); }
-      if (modeT > 5.6) { mode = 'play'; modeT = 0; }
+      if (modeT > 5.6) { mode = 'play'; modeT = 0; cardSoon(); }
     } else if (mode !== 'start') show = 1;
     lit = lg.L.lit;
     lg.update(mode === 'play' || mode === 'finale' ? dt : dt * .5, { hold: mode !== 'play' });
     if (fin) updateFinale(dt);
-    if (ember) ember.update(dt);
     if (lg.S.phase === 'globe' && segI === 0) { segI = 1; log.finish(); log.begin(102, NAMES[1]); segDots(); hintN = 0; tb.reset(); }
 
     if (mode === 'play') {

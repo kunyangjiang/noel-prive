@@ -9,11 +9,16 @@ import { level3 } from './l3.js';
 import { level4 } from './l4.js';
 import { level5 } from './l5.js';
 import { level6 } from './l6.js';
+import { level4b } from './l4b.js';
 
 const LEVELS = [
   ['1 窗台', level1], ['2 热的机器', level2], ['3 它们的天空', level3],
   ['4 倾斜', level4], ['5 穹顶之下', level5], ['6 归来', level6],
 ];
+// ?gb&l4b：只玩重新设计的玻璃球四段原型（一场雪的来回、吊篮升降台、浮木、雪球撞枯树）
+import { level4c } from './l4c.js';
+if (new URLSearchParams(location.search).has('l4c')) LEVELS.splice(0, LEVELS.length, ['玻璃球·配重吊桥', level4c]);
+if (new URLSearchParams(location.search).has('l4b')) LEVELS.splice(0, LEVELS.length, ['玻璃球新段', level4b]);
 const HINT_AT = [30, 55, 85];        // 多久没有进展就给第 n 级非文字线索（秒）
 
 export function startGreybox() {

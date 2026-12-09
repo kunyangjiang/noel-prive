@@ -1,6 +1,5 @@
 // 垂直切片入口：?slice（可加 &seg=1..4 直接进某段；&playtest 显示试玩记录）
 // 一段连续的体验：灯笼特写 → 拉出房间 → 推向窗台上的雪景球 → 第 3 关 → （落雪换景）→ 第 4 关三段 → 镜头退出球外，灯笼沿窗台走向彩色玻璃钟罩（第 5 关）。
-import { leaveEmber, toScreen } from './ember.js';
 import { showIntro } from './intro.js';
 import * as THREE from 'three';
 import { save as saveProgress } from '../progress.js';
@@ -20,7 +19,7 @@ import { snowMaterial } from './mat.js';
 const SEGS = [
   { name: '3 它们的天空', kind: 3 },
   { name: '4-1 倾斜·倒雪', kind: 4, stage: 0 },
-  { name: '4-2 倾斜·黏雪', kind: 4, stage: 1 },
+  { name: '4-2 倾斜·吊桥', kind: 4, stage: 1 },
   { name: '4-3 倾斜·雪球', kind: 4, stage: 2 },
 ];
 const HINT_AT = [30, 55, 85];
@@ -184,13 +183,32 @@ export function startSlice(opts = {}) {
   let segI = clamp(opts.seg ?? ((+q.get('seg') || 1) - 1), 0, SEGS.length - 1);
   let lg = null, dio = null, mode = 'start', modeT = 0, hintN = 0, tb = null;
   let shakeTilt = 0, shakeT = 0, shakeVel = 0, everRocked = false, everTilted = false;
-  let lampPos = { x: 195, y: 212 };
+  const LAMP_HOME = { x: 195, y: 212 };   // 离球心约 258：温度 ≈ 0（暖要 < 246、冷要 > 273），天亮着
+  let lampPos = { ...LAMP_HOME };
+  let lampGlide = null, refill0 = 0;   // { from, t, dur }：灯滑回 LAMP_HOME
+  function glideHome(from) {
+    const d = Math.hypot(from.x - LAMP_HOME.x, from.y - LAMP_HOME.y);
+    lampGlide = d > 2 ? { from: { ...from }, t: 0, dur: clamp(.8 + d / 260, .9, 1.7) } : null;
+  }
+  // 绕球心按角度和半径插值（直线会穿过球），先慢、中间快、最后轻轻落定
+  function glideAt(k) {
+    const e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    const f = lampGlide.from, a0 = Math.atan2(f.y - C.y, f.x - C.x), a1 = Math.atan2(LAMP_HOME.y - C.y, LAMP_HOME.x - C.x);
+    let da = a1 - a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    const r0 = Math.hypot(f.x - C.x, f.y - C.y), r1 = Math.hypot(LAMP_HOME.x - C.x, LAMP_HOME.y - C.y);
+    const a = a0 + da * e, r = Math.max(R + 20, r0 + (r1 - r0) * e + Math.sin(Math.PI * e) * 14);
+    return { x: C.x + Math.cos(a) * r, y: C.y + Math.sin(a) * r };
+  }
+  // 业主（2026-12-08）：开场介绍要等转场结束、镜头停稳了再立刻出现（原来跟着点击一起出来，镜头还在飞）
+  let introPending = false; const cardSoon = (d = .2) => { if (introPending) { introPending = false; showIntro('globe', { delay: d }); } };
+  const dimEl = document.createElement('div'); dimEl.style.cssText = 'position:fixed;inset:0;background:#06080c;opacity:0;pointer-events:none;z-index:6';
+  document.body.appendChild(dimEl); let dimA = 0;
   const tiltNow = () => lg && lg.W ? lg.W.tilt : shakeTilt;
 
   // 换段要新建下一段的规则和雪景模型（手机上要一两百毫秒）：转场刚开始、镜头还慢的时候先在后台建好，换段那一刻直接换上（不然正好卡在镜头最快的时候，看着一抽）
   function buildSeg(i) {
     const seg = SEGS[i];
-    const fx = { freezeDone: () => sfx.freezeDone(), hop: () => sfx.hop(), refill: () => { sfx.refill(); interior.stirFlakes(2.2); }, wet: w => w && sfx.wetHiss(), splash: () => sfx.splash(), treeFall: () => sfx.treeFall(), bump: () => sfx.bump() };
+    const fx = { freezeDone: () => sfx.freezeDone(), hop: () => sfx.hop(), refill: () => {}, bridgeDown: () => { sfx.bump(); sfx.flump(); }, splash: () => sfx.splash(), treeFall: () => sfx.treeFall(), bump: () => sfx.bump() };
     // 第 3 关是木雕彩漆的世界；摇一摇落雪之后，第 4 关换成羊毛毡与针织
     const style = seg.kind === 4 ? 'felt' : 'wood';
     let nl, nd;
@@ -206,10 +224,44 @@ export function startSlice(opts = {}) {
     const b = pre && pre.i === i ? pre : buildSeg(i);
     interior.setStyle(b.style);
     lg = b.lg; dio = b.dio; dio.group.visible = true;
-    lg.L.x = lg.L.tx = lampPos.x; lg.L.y = lg.L.ty = lampPos.y;
+    // 业主（2026-12-08）：每进新的一段、每次重来，灯都回到同一个中性的位置（球正上方偏远：不冷不热，四段的开局都不受影响）。
+    // 原来接着上一段的位置：上一段灯是太阳，下一段一开局冰就化了
+    // 业主（2026-12-08）：复位不要一下跳过去，要一段先快后慢的动画：灯绕着球滑回去，滑的时候冷暖不起作用
+    const from = { x: lampPos.x, y: lampPos.y }; lampPos = { ...LAMP_HOME };
+    lg.L.x = lg.L.tx = from.x; lg.L.y = lg.L.ty = from.y; if (lg.W) lg.W.L0 = { ...LAMP_HOME };
+    if (!lampGlide) glideHome(from);   // 换段时转场一开始就已经在滑了：接着滑，不从头来
+    // 第三段（吊桥）：桥竖着时正挡在圣诞木塔前面，这一段把木塔往右后方挪开一点
+    interior.pyramid.group.position.set(lg.S.bridge ? .84 : .6, FLOOR_Y, lg.S.bridge ? -.4 : -.46);
     interior.inner.add(dio.group);
     if (trans && trans.next >= 0) { wrapDio(dio).forEach(it => sqSet(it, 0)); if (trans.kind === 'wool') wrapInterior().forEach(it => { it.began = false; sqSet(it, 0); }); }
     hintN = 0; tb && tb.reset(); ballFocus = 0; segDots();
+  }
+
+  // 业主（2026-12-08）：第一段换第二段时镜头猛抽一下。量下来是换段那一帧要把新一段的 31 份模型数据和贴图一次传给显卡，
+  // 那一帧画得特别慢（电脑上 18 毫秒、平时 1.5；手机上长得多），镜头随后一口气补上落下的距离。
+  // 改成新一段在后台建好以后，每帧悄悄把其中几件画一下（只画屏幕角上 1 个像素、马上被正常画面盖掉），传显卡的活分摊到转场前半段的几十帧里
+  const upCam = new THREE.PerspectiveCamera();   // 画在屏幕左下角 1 个像素里（不用离屏画布：那样着色器是另一个版本，又要现编），这一帧随后整屏清掉重画
+  upCam.layers.set(7);
+  // 换成毛毡世界的那一次（第一段 → 第二段），球里原有的树、小屋也要换成毛毡材质：这些材质第一次画同样慢，
+  // 也一起分批先画：画的那一下临时换成下一段的样子，画完马上换回来（同一帧里，屏幕上看不到）
+  function preUpload(g, style, cur) {
+    if (!g.userData.up) {
+      const list = [], grab = (root, skip) => root.traverseVisible(o => { if (skip && skip.some(k => k === o)) return; if ((o.isMesh || o.isPoints || o.isLine) && o.geometry) list.push([o, false]); });
+      const vis = g.visible; g.visible = true; grab(g); g.visible = vis;
+      if (style !== cur) { interior.setStyle(style); const n0 = list.length; grab(interior.inner, [g, dio && dio.group]); for (let k = n0; k < list.length; k++) list[k][1] = true; interior.setStyle(cur); }
+      g.userData.up = { list, i: 0 }; interior.scene.traverse(o => { if (o.isLight) o.layers.enable(7); });
+    }
+    const u = g.userData.up; if (u.i >= u.list.length) return;
+    const part = u.list.slice(u.i, u.i += 5), restyle = part.some(p => p[1]);
+    if (restyle) interior.setStyle(style);
+    part.forEach(([o]) => { o.layers.enable(7); o.userData.upVis = o.visible; o.visible = true; o.userData.upFc = o.frustumCulled; o.frustumCulled = false; });
+    const vis = g.visible, au = renderer.shadowMap.autoUpdate, dv = dio && dio.group.visible;
+    g.visible = true; if (dio && restyle) dio.group.visible = false; renderer.shadowMap.autoUpdate = false;
+    upCam.position.copy(camera.position); upCam.quaternion.copy(camera.quaternion); upCam.fov = 170; upCam.near = .001; upCam.far = 100; upCam.updateProjectionMatrix();
+    renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.render(interior.scene, upCam); renderer.setScissorTest(false);
+    part.forEach(([o]) => { o.frustumCulled = o.userData.upFc; o.layers.disable(7); o.visible = o.userData.upVis; });
+    g.visible = vis; if (dio) dio.group.visible = dv; renderer.shadowMap.autoUpdate = au;
+    if (restyle) { const kn = interior.backdrop.material.uniforms.uKnit.value; interior.setStyle(cur); interior.backdrop.material.uniforms.uKnit.value = kn; }
   }
 
   // ---------- 镜头 ----------
@@ -283,8 +335,8 @@ export function startSlice(opts = {}) {
   }
   cv.addEventListener('pointerdown', e => {
     sfx.unlock(); sfx.music(true, undefined, 3);   // 关卡背景音乐（已经在放就接着放；第几层乐器）
-    if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 350); if (segI === 0) showIntro('globe', { delay: 1 }); return; }
-    if (mode === 'intro') { if (modeT > .8) { mode = 'play'; modeT = 0; } return; }
+    if (mode === 'start') { mode = 'intro'; modeT = 0; document.querySelector('.sl-start').classList.add('gone'); setTimeout(() => sfx.ignite(), 350); introPending = segI === 0; return; }
+    if (mode === 'intro') { if (modeT > .8) { mode = 'play'; modeT = 0; cardSoon(1); } return; }   // 点掉开场：镜头还要飞约一秒才到位
     if (mode !== 'play' && mode !== 'end') return;
     try { cv.setPointerCapture(e.pointerId); } catch { /* 指针已经不在了 */ }
     const p = toPlane(e); if (!p) return;
@@ -316,7 +368,7 @@ export function startSlice(opts = {}) {
     gesture = null; cam.frozenAt = null; sfx.unlock();
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  function setLamp(p) { if (!lg) return; lg.L.tx = dx(p.x); lg.L.ty = dy(p.y) - 40; }
+  function setLamp(p) { if (!lg) return; lampGlide = null; lg.L.tx = dx(p.x); lg.L.ty = dy(p.y) - 40; }
 
   // 非任务互动
   function tapProp(p) {
@@ -357,27 +409,21 @@ export function startSlice(opts = {}) {
     // 第 4 关内部（落雪换一段）放慢到 6 秒：镜头先跟着鹿，再升到球顶往下看雪落满，最后落到新一段的起点
     trans = { t: 0, next, swapped: false, kind: wool ? 'wool' : 'flurry', T: 6.0, puffs: 0, from: gameShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), deerX: lg ? X(lg.deer.x) : 0, stirred: 0 };
     mode = 'trans'; log.finish(); log.save(); sfx.swell();
-    if (wool) emberToDeer('snow');   // 木雕这一段过完：一小团冷白的火落到鹿身边，球里化雪重来之前收掉
-  }
-  // 过关的那一下，灯笼里分出一小团火落到鹿身边（大树前五团火的其中两团：雪偏冷白、毡偏玫瑰）
-  let ember = null;
-  function emberToDeer(kind) {
-    if (ember) ember.remove();
-    const tv = new THREE.Vector3(), dv = new THREE.Vector3();
-    ember = leaveEmber({ kind, delay: .2, fly: 1.2, from: () => { lantern.group.getWorldPosition(tv); tv.y -= .12; return toScreen(tv, camera, tv); }, to: () => { if (!dio) return null; dio.deer.root.getWorldPosition(dv); dv.y += .1; return toScreen(dv, camera, dv); } });
+    // 业主（2026-12-08）：转场时灯原来跟着镜头范围往下掉。过关这一刻灯就滑回原位，转场里一直停在那里
+    if (lg) glideHome(lg.L);
   }
   // ---------- 交给第 5 关（同一个页面里接着走，声音和试玩记录也接着用） ----------
   let flashEl = null, alive = true;
   function handOff() {
     alive = false; mode = 'gone';
     removeEventListener('resize', resize);
-    ui.remove(); cv.remove(); if (ember) ember.remove();
+    ui.remove(); cv.remove();
     [room.scene, interior.scene, glassScene].forEach(sc => sc.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }));
     renderer.dispose(); renderer.forceContextLoss();   // 立刻交还 WebGL 画布（Safari 不会马上回收）
     log.save();
     import('./cross.js').then(m => m.startCross({ arrive: true, sfx, log, flash: flashEl }));
   }
-  function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); emberToDeer('felt'); }
+  function beginOutro() { trans = { t: 0, next: -1, swapped: false }; mode = 'outro'; log.finish(); log.save(); sfx.swell(); }
 
   // ---------- 主循环 ----------
   function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); interior.fmat.uniforms.uPix.value = renderer.getPixelRatio() * innerHeight / 800; gmat.uniforms.uPix.value = interior.fmat.uniforms.uPix.value; }
@@ -399,7 +445,7 @@ export function startSlice(opts = {}) {
     // compile() 是同步收集材质的：在同一段代码里临时换上、编完马上换回，屏幕上看不到
     grains.visible = true; interior.inner.add(finale.group);
     jobs.push(renderer.compileAsync(interior.scene, camera));
-    interior.setStyle(style === 'felt' ? 'wood' : 'felt'); if (dio) dio.group.visible = false; interior.inner.add(tmp.group);
+    interior.setStyle(style === 'felt' ? 'wood' : 'felt'); if (dio) dio.group.visible = false; interior.inner.add(tmp.group); tmp.parts.forEach(d => d.warmShow(true));
     jobs.push(renderer.compileAsync(interior.scene, camera));
     interior.inner.remove(tmp.group); if (dio) dio.group.visible = true; interior.setStyle(style);
     interior.inner.remove(finale.group); grains.visible = false;
@@ -434,7 +480,7 @@ export function startSlice(opts = {}) {
     return out;
   }
   function beginArrive() {
-    mode = 'arrive'; modeT = 0; arrive.on = true; segI === 0 || startSeg(0); showIntro('globe', { delay: 2 });
+    mode = 'arrive'; modeT = 0; arrive.on = true; segI === 0 || startSeg(0); introPending = true;
     $('.sl-start').style.display = 'none';
     arrive.mats = [];
     dio.deer.root.traverse(o => { if (o.isMesh && !arrive.mats.some(m => m.m === o.material)) arrive.mats.push({ m: o.material, c: o.material.color.clone(), r: o.material.roughness, e: o.material.emissive.clone() }); });
@@ -464,7 +510,7 @@ export function startSlice(opts = {}) {
     if (t >= ARR_T) endArrive();
   }
   function endArrive() {
-    arrive.on = false; mode = 'play'; modeT = 0;
+    arrive.on = false; mode = 'play'; modeT = 0; cardSoon();
     const R = dio.deer.root; R.scale.setScalar(.13); R.rotation.z = 0;
     arrive.mats.forEach(a => { a.m.color.copy(a.c); a.m.roughness = a.r; a.m.emissive.copy(a.e); });
     if (arrive.flash) { arrive.flash.remove(); arrive.flash = null; }
@@ -491,8 +537,21 @@ export function startSlice(opts = {}) {
     const bounds = lampRange;
     const operable = mode === 'play';
     log.tick(dt, { down: !!gesture, operable });
+    // 第 4 关走进死局、画面要暗下去重来时，灯也滑回原位
+    { const r = lg && lg.W ? lg.W.refill : 0; if (r > 0 && !(refill0 > 0) && !lampGlide) glideHome(lg.L); refill0 = r; }
+    let gp = null;
+    if (lampGlide && lg) {
+      lampGlide.t += dt;
+      const k = Math.min(1, lampGlide.t / lampGlide.dur); gp = k < 1 ? glideAt(k) : { ...LAMP_HOME };
+      lg.L.x = lg.L.tx = gp.x; lg.L.y = lg.L.ty = gp.y;
+      if (k >= 1) lampGlide = null;
+    }
     if (lg) lg.update(mode === 'arrive' || (mode === 'trans' && trans && trans.swapped) ? 0 : mode === 'play' || mode === 'end' ? dt : dt * .5, bounds);   // 落进来的时候、换段换到新一段以后规则不走：鹿站在起点等你接手（和点「重来」、刷新回来的位置一样）
+    if (!gp && lg && mode === 'trans') gp = LAMP_HOME;
+    if (gp) { lg.L.x = lg.L.tx = gp.x; lg.L.y = lg.L.ty = gp.y; if (lg.W) lg.W.T = 0; else if (lg.S && 'T' in lg.S) lg.S.T = 0; }
     lampPos = { x: lg.L.x, y: lg.L.y };
+    // 第 4 关走进死局时，画面暗一下、这一段回到开头（业主 2026-12-08：不用下雪来复原）
+    { const r = lg && lg.W ? lg.W.refill : 0, a = r > 0 ? 1 - Math.abs(r - 1.2) / 1.2 : 0; if (a !== dimA) { dimA = a; dimEl.style.opacity = a.toFixed(3); } }
 
     // 摇一摇（第 3 关是纯玩具；第 4 关由规则接管）
     if (!lg.W) { const s0 = shakeTilt; shakeVel += ((shakeT - shakeTilt) * 60 - shakeVel * 7) * dt; shakeTilt += shakeVel * dt; }
@@ -500,7 +559,6 @@ export function startSlice(opts = {}) {
     interior.inner.rotation.z = -tilt; shell.base.rotation.z = -tilt;
     const flurryE = interior.updateFlakes(dt, t, -tiltVel * .5);
     updateGrains(dt, trans ? trans.t : 99);
-    if (ember) ember.update(dt);
 
     // 段落推进
     if (mode === 'play') {
@@ -513,7 +571,6 @@ export function startSlice(opts = {}) {
     } else ballFocus = approach(ballFocus, 0, 1.6, dt);   // 过关以后镜头不再跟雪球
     if (trans) {
       trans.t += dt;
-      if (ember && trans.next >= 0 && trans.t > 2.4) ember.fade(.6);
       if (trans.t > .3 && trans.t < .4) interior.stirFlakes(3);
       if (trans.next >= 0 && trans.t > 2.0 && !trans.stirred) { trans.stirred = 1; interior.stirFlakes(2.6); }   // 换段那一刻雪最密
       if (!trans.swapped && lg) trans.deerX = X(lg.deer.x);
@@ -524,6 +581,7 @@ export function startSlice(opts = {}) {
         if (wool) interior.backdrop.material.uniforms.uKnit.value = ease((trans.t - 2.4) / 1.4);   // 天幕慢慢织起来
       }
       if (trans.next >= 0 && !trans.pre && trans.t > .6) { const pr = trans.pre = buildSeg(trans.next); pr.dio.group.visible = false; interior.inner.add(pr.dio.group); wrapDio(pr.dio).forEach(it => sqSet(it, 0)); }   // 提前建好：先藏着挂进场景（包装要量尺寸，得在同一个坐标系里）
+      else if (trans.pre && !trans.swapped) preUpload(trans.pre.dio.group, trans.pre.style, SEGS[segI].kind === 4 ? 'felt' : 'wood');
       if (!trans.swapped && trans.next >= 0 && trans.t > 3.0) { trans.swapped = true; startSeg(trans.next, trans.pre); }
       if (trans.next >= 0 && trans.t > trans.T) { if (dio && dio._sq) { dio._sq.forEach(it => sqSet(it, 1)); if (dio._deerW) dio._deerW.position.y = 0; }
         if (trans.kind === 'wool') { wrapInterior().forEach(it => sqSet(it, 1)); interior.backdrop.material.uniforms.uKnit.value = 1; } trans = null; mode = 'play'; }
@@ -545,7 +603,7 @@ export function startSlice(opts = {}) {
       const a = arriveShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), b = gameShot({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), u = ease((modeT - 3.4) / 2.2);
       a.pos.y += (1 - ease((modeT - .2) / 1.9)) * .18;   // 跟着它往下落一点
       cam.pos.lerpVectors(a.pos, b.pos, u); cam.look.lerpVectors(a.look, b.look, u);
-    } else if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shotTmp); cam.pos.copy(shotTmp.pos); cam.look.copy(shotTmp.look); if (mode === 'intro' && modeT > 7.4) { mode = 'play'; modeT = 0; } }
+    } else if (mode === 'start' || mode === 'intro') { introShot(mode === 'start' ? 0 : modeT, shotTmp); cam.pos.copy(shotTmp.pos); cam.look.copy(shotTmp.look); if (mode === 'intro' && modeT > 7.4) { mode = 'play'; modeT = 0; cardSoon(); } }
     else {
       if (!cam.frozenAt) gameShot(shotTmp);
       if (trans && trans.next >= 0 && trans.kind === 'wool') {

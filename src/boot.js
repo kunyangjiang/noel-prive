@@ -1,5 +1,24 @@
 // 入口：默认是整条旅程（窗前开场 → 第 1–5 关 → 窗前结尾）；?classic 是原来完整的窗前版；?scene=ice 直接进冰原（调试用）
 const q = new URLSearchParams(location.search);
+// 仅开发：?stall=1 停顿探针。记下每一帧里编了几个着色器、等了多久、传了多少贴图和模型数据；超过 40 毫秒的帧存进 window.__stalls。
+//   再加 &cold=1：给每个着色器加一行随机注释，浏览器的着色器缓存就认不出来，等于第一次打开（模拟没玩过的朋友的手机）
+if (import.meta.env.DEV && q.get('stall') === '1') {
+  const NL = String.fromCharCode(10), salt = q.get('cold') === '1' ? NL + '// cold ' + Math.random() + NL : '', P = WebGL2RenderingContext.prototype;
+  let f = { cmp: 0, link: 0, wait: 0, tex: 0, texMs: 0, texPx: 0, buf: 0, bufMs: 0 };
+  const wrap = (name, fn) => { const o = P[name]; P[name] = function (...a) { return fn.call(this, o, a); }; };
+  wrap('shaderSource', function (o, a) { let s = a[1]; if (salt) { const i = s.indexOf(NL); s = s.startsWith('#version') ? s.slice(0, i) + salt + s.slice(i + 1) : salt + s; } return o.call(this, a[0], s); });
+  wrap('compileShader', function (o, a) { f.cmp++; return o.apply(this, a); });
+  wrap('linkProgram', function (o, a) { f.link++; return o.apply(this, a); });
+  for (const n of ['getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog']) wrap(n, function (o, a) { const t = performance.now(), r = o.apply(this, a); f.wait += performance.now() - t; return r; });
+  for (const n of ['texImage2D', 'texSubImage2D', 'texImage3D', 'texStorage2D', 'compressedTexImage2D']) wrap(n, function (o, a) { const t = performance.now(), r = o.apply(this, a); f.texMs += performance.now() - t; f.tex++; const im = a.find(x => x && typeof x === 'object' && 'width' in x); f.texPx += im ? im.width * im.height : (typeof a[3] === 'number' && typeof a[4] === 'number' ? a[3] * a[4] : 0); return r; });
+  for (const n of ['bufferData', 'bufferSubData']) wrap(n, function (o, a) { const t = performance.now(), r = o.apply(this, a); f.bufMs += performance.now() - t; f.buf += a[1]?.byteLength || 0; return r; });
+  const at = () => { try { const j = JSON.parse(localStorage.getItem('noel-journey')); return j ? j.at + (j.sub ? '/' + j.sub : '') : '窗前'; } catch { return '?'; } };
+  window.__stalls = []; let last = performance.now();
+  const tick = now => { const gap = now - last; last = now;
+    if (gap > 40) window.__stalls.push({ t: Math.round(now), gap: Math.round(gap), at: at(), cover: (() => { let m = 0; for (const e of document.body.children) { const st = e.style; if (e.tagName === 'DIV' && st.position === 'fixed' && st.pointerEvents === 'none' && +st.zIndex >= 5) m = Math.max(m, +(getComputedStyle(e).opacity)); } return Math.round(m * 100); })(), ld: (() => { const l = document.getElementById('loader'); return l ? Math.round(+getComputedStyle(l).opacity * 100) : -1; })(), cmp: f.cmp, link: f.link, wait: Math.round(f.wait), tex: f.tex, texMs: Math.round(f.texMs), texMpx: +(f.texPx / 1e6).toFixed(1), bufMB: +(f.buf / 1e6).toFixed(1), bufMs: Math.round(f.bufMs) });
+    f = { cmp: 0, link: 0, wait: 0, tex: 0, texMs: 0, texPx: 0, buf: 0, bufMs: 0 }; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
 // ?perf=1：整条旅程每秒的刷新次数和最慢一帧，按"到了哪一关"分组，每 10 秒发回开发电脑（局域网 5199 端口；发不出去就算了）。
 // 大树自己按 30 帧画时这里仍数到 60 次刷新：大树那段以它自己的记录为准
 if (import.meta.env.DEV && q.get('perf') === '1') {
