@@ -1004,7 +1004,9 @@ function scheduleEnding(fromT) {
   const T = x => startAt + x, now = ctx.currentTime + .05;
   // 窗外：窗扇合上时声音越来越闷（低通往下扫、音量收一点），像被关在了窗外
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = .5; const og = ctx.createGain(); lp.connect(og); og.connect(ctx.destination);
-  lp.frequency.setValueAtTime(12000, Math.max(now, T(CLOSE0))); lp.frequency.exponentialRampToValueAtTime(3200, Math.max(now + .01, T(CLOSE1)));   // 关窗时只闷一点点（原来压到 650 Hz，像换了一个声音）
+  // 业主（2026-12-08）：要前半截的音色。前半截一直是低通 350 Hz（滤波器的默认值：原来只在关窗时才设频率，之前都停在默认值上），
+  //   关窗时一下子放开到上万赫兹，钟声突然变尖。现在从头到尾都是这个音色，关窗时只再闷一点点
+  lp.frequency.value = 350; lp.frequency.setValueAtTime(350, Math.max(now, T(CLOSE0))); lp.frequency.exponentialRampToValueAtTime(300, Math.max(now + .01, T(CLOSE1)));
   // 业主（2026-12-08）：钟声一直是正常音量，从关窗开始渐弱一点点，之后一直慢慢渐弱、但始终听得见，直到金字飘过来。
   //   整段只用一个声音：录音从头放，放到第 7 下之前就把“第 6 下那 3.5 秒”接着循环（每 3.5 秒一下照常落在拍子上），不再另叠一层；
   //   金字写完（正常版写完 Christmas，有附加层时写完最后那一笔）以后，字飘过来的时候再敲最后一声，余音淡完
@@ -1016,17 +1018,18 @@ function scheduleEnding(fromT) {
     const g = ctx.createGain(); s.connect(g); g.connect(lp);
     const v = END_SND.bells, c0 = Math.max(st, T(CLOSE0)), c1 = Math.max(c0 + .01, T(CLOSE1));
     g.gain.setValueAtTime(v, st); g.gain.setValueAtTime(v, c0);
-    g.gain.linearRampToValueAtTime(v * .7, c1);                 // 关窗：弱一点点（约 -3 dB）
-    g.gain.setTargetAtTime(v * .3, c1, 14);                      // 之后一直慢慢往下，始终听得见
+    g.gain.linearRampToValueAtTime(v * .6, c1);                 // 关窗：弱一点（约 -4.4 dB）
+    g.gain.setTargetAtTime(v * .18, c1, 11);                     // 之后一直往下（业主：幅度再大一点点），最后约 -15 dB，仍听得见
     s.start(st, off);
     const cap = B0 + P * 22; s.stop(cap + 3);                    // 保底：字没写完也不会一直敲（约第 23 下之后停）
-    g.gain.setValueAtTime(v * .3, cap); g.gain.linearRampToValueAtTime(0, cap + 2.9);
+    g.gain.setValueAtTime(v * .18, cap); g.gain.linearRampToValueAtTime(0, cap + 2.9);
     END.bells = { stop() {
       // 业主（2026-12-08）：字飘的过程中还要最后一声。字在写完 0.7 秒后开始飘、飘 3.6 秒，钟每 3.5 秒一下，飘的时候总会落一下：
       //   这一下照常敲，就是最后一声；它的余音一直留着，到再下一下之前慢慢淡完
       const now = ctx.currentTime, fly = now + .8; const last = B0 + Math.max(0, Math.ceil((fly - B0) / P)) * P, end = last + P;
-      if (g.gain.cancelAndHoldAtTime) g.gain.cancelAndHoldAtTime(now); else { const cur = g.gain.value; g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(cur, now); }
-      g.gain.setTargetAtTime(0, end - 1.6, .45); s.stop(end + .05);   // 最后一声的余音慢慢淡掉，赶在再下一下之前收完
+      const cur = Math.max(.001, g.gain.value); g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(cur, now);
+      // 业主：最后消失的时候还很响，像一下子停了。最后一声敲响以后整段 3.5 秒一路渐弱（再加上钟本身的衰减，约 2.5 秒后就听不见了），听起来是余音慢慢散掉
+      g.gain.setValueAtTime(cur, last + .5); g.gain.exponentialRampToValueAtTime(cur * .06, end - .1); g.gain.linearRampToValueAtTime(0, end - .02); s.stop(end + .05);
       END.bells = null;
     } };
   }).catch(e => console.warn('结尾钟声', e));
