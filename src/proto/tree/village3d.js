@@ -8,8 +8,34 @@ const rng = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 export function buildVillage({ envMap = null, quality = 2, avoid = [] } = {}) {
   const blocked = (x, z, pad = 0) => avoid.some(a => Math.hypot(x - a.x, z - a.z) < a.r + pad);
   const group = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x2a2018, roughness: .9, metalness: 0, envMap, envMapIntensity: .2 });
-  const stone = new THREE.MeshStandardMaterial({ color: 0x3a3a40, roughness: .9, envMap, envMapIntensity: .2 });
+  // 业主（2026-12-09 精致化）：墙几乎是纯黑的方块。墙面换成木头的贴图（顺着板子的木纹、每块板深浅不一、下半截被雪水浸得更深），整体也亮一点，夜里看得出是木头
+  function plankTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), q = rng(7);
+    g.fillStyle = '#4c3828'; g.fillRect(0, 0, 256, 256);
+    for (let b = 0; b < 6; b++) { const k = q(); g.fillStyle = k < .5 ? `rgba(18,10,5,${.1 + k * .3})` : `rgba(140,100,64,${(k - .5) * .22})`; g.fillRect(0, b * 256 / 6, 256, 256 / 6 + 1); }
+    for (let i = 0; i < 240; i++) { const y = q() * 256, ph = q() * 6; g.strokeStyle = `rgba(22,13,7,${.08 + q() * .18})`; g.lineWidth = .5 + q() * 1.3;
+      g.beginPath(); g.moveTo(0, y); for (let x = 16; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x * .045 + ph) * 1.6); g.stroke(); }
+    for (let i = 0; i < 14; i++) { const x = q() * 256, y = q() * 256; g.fillStyle = 'rgba(20,12,6,.35)'; g.beginPath(); g.ellipse(x, y, 4 + q() * 4, 2 + q() * 1.5, 0, 0, 7); g.fill(); }   // 木节
+    const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.7, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(12,7,3,.4)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+  }
+  // 墙背着月光，只靠月光照不出来：再加一层很淡的暖光（窗里和彩灯照在木头上），木纹在暗处也看得见
+  const plank = plankTex();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xffffff, map: plank, emissive: 0x6a4428, emissiveMap: plank, emissiveIntensity: .55, roughness: .9, metalness: 0, envMap, envMapIntensity: .25 });
+  // 石墙（教堂、烟囱、墙基）：一块块错缝的石头、灰浆缝，也加一层很淡的暖光
+  function stoneTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), q = rng(11);
+    g.fillStyle = '#2a2a2e'; g.fillRect(0, 0, 256, 256);
+    const rows = 8, rh = 256 / rows;
+    for (let r = 0; r < rows; r++) { let x = -(r % 2) * 20 - q() * 10;
+      while (x < 256) { const w = 28 + q() * 26, v = 70 + q() * 34, t = q() * 8;
+        g.fillStyle = `rgb(${v + t},${v + t * .6},${v - 4})`; g.beginPath(); g.roundRect(x + 2, r * rh + 2, w - 4, rh - 4, 4); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 4, r * rh + 3, w - 8, 3); x += w; } }
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(0,0,0,${q() * .12})`; g.fillRect(q() * 256, q() * 256, 2, 2); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+  }
+  const stoneMap = stoneTex();
+  const stone = new THREE.MeshStandardMaterial({ color: 0xc8c4c0, map: stoneMap, emissive: 0x4a3a30, emissiveMap: stoneMap, emissiveIntensity: .45, roughness: .9, envMap, envMapIntensity: .2 });
   const snow = new THREE.MeshStandardMaterial({ color: 0xdfe6f0, roughness: .8, envMap, envMapIntensity: .4, emissive: 0x1a2232 });
   const glow = new THREE.MeshBasicMaterial({ color: 0xffb35a });
   const glowDim = new THREE.MeshBasicMaterial({ color: 0xc07a34 });
@@ -18,12 +44,23 @@ export function buildVillage({ envMap = null, quality = 2, avoid = [] } = {}) {
   // 坡屋顶：两片雪板 + 山墙三角
   function gableRoof(w, d, h, over = .25) {
     const g = new THREE.Group(), half = w / 2 + over, slope = Math.hypot(half, h), ang = Math.atan2(h, half);
+    // 雪顶（业主：屋顶的雪是一整块光滑的板子）：雪面有起伏；屋檐一圈圆滚滚、往下垂的雪檐，粗细不匀；檐下挂几根冰凌
+    const seed = (w * 13.7 + d * 7.3 + h * 3.1) % 6.28, L = d + over * 2;
     for (const sd of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(slope, .22, d + over * 2), snow);
-      p.position.set(sd * half / 2, h / 2, 0); p.rotation.z = -sd * ang; g.add(p);
+      const sg = new THREE.BoxGeometry(slope, .22, L, 5, 1, 4), pa = sg.attributes.position;
+      for (let i = 0; i < pa.count; i++) if (pa.getY(i) > 0) { const x = pa.getX(i), z = pa.getZ(i); pa.setY(i, .11 + .035 * Math.sin(x * 2.3 + z * 1.7 + seed + sd) + .025 * Math.sin(z * 4.1 - x * 1.3 + seed * 2)); }
+      sg.computeVertexNormals();
+      const p = new THREE.Mesh(sg, snow); p.position.set(sd * half / 2, h / 2, 0); p.rotation.z = -sd * ang; g.add(p);
+      const lg = new THREE.CapsuleGeometry(.12, L - .2, 2, 7); lg.rotateX(Math.PI / 2); const la = lg.attributes.position;
+      for (let i = 0; i < la.count; i++) { const z = la.getZ(i), f = 1 + .22 * Math.sin(z * 2.7 + seed * 3 + sd) + .1 * Math.sin(z * 6.3 + seed); la.setX(i, la.getX(i) * f); la.setY(i, la.getY(i) * f * .85 - .02 * (f - 1)); }
+      lg.computeVertexNormals();
+      const lip = new THREE.Mesh(lg, snow); lip.position.set(sd * (half - .04), .03, 0); g.add(lip);
+      for (let k = 0; k < 5; k++) { const z = (k / 4 - .5) * (L - .5) + .15 * Math.sin(k * 3.7 + seed), len = .12 + .16 * (.5 + .5 * Math.sin(k * 5.1 + seed * 2 + sd));
+        const ic = new THREE.Mesh(new THREE.ConeGeometry(.028, len, 4), snow); ic.rotation.x = Math.PI; ic.position.set(sd * (half - .02), -.06 - len / 2, z); g.add(ic); }
     }
     const tri = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
-    for (const sd of [-1, 1]) { const m = new THREE.Mesh(new THREE.ShapeGeometry(tri), wood); m.position.z = sd * d / 2; if (sd < 0) m.rotation.y = Math.PI; g.add(m); }
+    for (const sd of [-1, 1]) { const tg = new THREE.ShapeGeometry(tri), ua = tg.attributes.uv; for (let i = 0; i < ua.count; i++) ua.setXY(i, ua.getX(i) / 2.4, ua.getY(i) / 2.2);
+      const m = new THREE.Mesh(tg, wood); m.position.z = sd * d / 2; if (sd < 0) m.rotation.y = Math.PI; g.add(m); }
     return g;
   }
   function window_(w, h, dim) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), dim ? glowDim : glow); return m; }
@@ -210,7 +247,7 @@ export function buildFestive(houses, strikes, { dpr = 1, chapelAt = null } = {})
     const t0 = when.get(h), loc = [], half = h.w / 2 + .25, D = h.d / 2 + .25, step = .45, H = h.h, rh = h.rh;
     const line = (a, b) => { const n = Math.max(1, Math.round(a.distanceTo(b) / step)); for (let i = 0; i <= n; i++) loc.push(a.clone().lerp(b, i / n)); };
     line(V3(-half, H, D + .02), V3(0, H + rh, D + .02)); line(V3(0, H + rh, D + .02), V3(half, H, D + .02));   // 正面山墙的两条斜边
-    for (const sd of [-1, 1]) line(V3(sd * half, H - .02, D), V3(sd * half, H - .02, -D));                     // 两条屋檐
+    for (const sd of [-1, 1]) line(V3(sd * half, H - .16, D), V3(sd * half, H - .16, -D));                     // 两条屋檐（挂在雪檐下面，不被雪檐挡住）
     line(V3(0, H + rh + .05, D), V3(0, H + rh + .05, -D));                                                       // 屋脊
     if (h.chapel && h.tower) for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) line(V3(x * (h.tower.tw / 2 + .03), .3, h.tower.z + z * (h.tower.tw / 2 + .03)), V3(x * (h.tower.tw / 2 + .03), h.tower.th, h.tower.z + z * (h.tower.tw / 2 + .03)));   // 钟楼四条棱
     loc.forEach((l, i) => add(l.applyMatrix4(h.mat), PAL[i % 4], t0, 1));

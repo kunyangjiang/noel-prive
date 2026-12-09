@@ -184,12 +184,13 @@ export function buildWorld(renderer, { quality = 2, form = 'T02', peaks = false 
         float gul = fbm(vec2(atan(vW.z, vW.x) * 60.0, hh * .12));
         float snow = smoothstep(.42, .6, gul + hh * .006);
         vec3 nrm = normalize(vN + vec3(gul - .5, 0.0, gul - .5) * 1.6);
-        if (uPeaks > .5) {   // 细的岩脊（沿坡往下的细线），平缓的地方积雪，陡的地方露岩
+        if (uPeaks > .5) {   // 岩沟顺着坡往下（方位上窄、高度上长的条纹），越高、越平雪越多；雪线是软的
+          // 业主（2026-12-09 精致化）：原来的雪和岩是一块块的斑点、边是硬的，看着像迷彩噪点，不像山
           float az = atan(vW.z, vW.x);
-          float g2 = fbm(vec2(az * 260.0, hh * .45)) * .6 + fbm(vec2(az * 90.0, hh * .15)) * .4;
+          float g2 = fbm(vec2(az * 95.0, hh * .022)) * .6 + fbm(vec2(az * 32.0, hh * .012)) * .4;
           float flat_ = normalize(vN).y;
-          snow = smoothstep(.48, .53, g2 * .9 + flat_ * .35 + hh * .003);
-          nrm = normalize(vN + vec3(g2 - .5, 0.0, g2 - .5) * .7);
+          snow = smoothstep(.34, .54, g2 * .9 + flat_ * .3 + hh * .0022);
+          nrm = normalize(vN + vec3(g2 - .5, 0.0, g2 - .5) * .9);
         }
         float moon = max(0.0, dot(nrm, normalize(vec3(-.55,.55,-.6))));
         vec3 c = mix(vec3(.018,.024,.04), vec3(.13,.16,.23), snow) * (.35 + .9 * moon);
