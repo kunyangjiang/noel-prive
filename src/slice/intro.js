@@ -14,8 +14,8 @@ function injectCss() {
   st.textContent = `
   .lv-intro{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);z-index:7;pointer-events:none;text-align:center;padding:0 3vw;white-space:nowrap;
     font-family:Georgia,"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif;color:#f4e6cc;
-    font-size:clamp(12px,3.8vw,19px);line-height:2.05;letter-spacing:.08em;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.9),0 0 24px rgba(0,0,0,.6);transition:opacity 1.2s ease}
-  .lv-intro p{margin:0;opacity:0;transform:translateY(5px);transition:opacity .8s ease,transform 1s ease}
+    font-size:clamp(12px,3.8vw,19px);line-height:2.05;letter-spacing:.08em;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.9),0 0 24px rgba(0,0,0,.6);transition:opacity 2s ease}
+  .lv-intro p{margin:0;opacity:0;transform:translateY(5px);transition:opacity 1.6s ease,transform 1.8s ease}
   .lv-intro p.on{opacity:1;transform:none}
   .lv-intro p:last-child{margin-top:.5em;color:#ffe2ad}
   .lv-intro::before{content:'';position:absolute;left:-8vw;right:-8vw;top:-2.6em;bottom:-2.6em;z-index:-1;
@@ -26,25 +26,26 @@ function injectCss() {
   document.head.appendChild(st);
 }
 
-// 镜头停稳后调用：三行很快接连浮出（间隔 0.35 秒），从第一行出现算起一共停 hold 秒（业主 2026-12-08：先定三秒，又说太短，改五秒，再改六秒）；背后压一团更深的暗底并把背景虚化，字不被画面干扰，再淡出；点一下屏幕提前收起
+// 镜头停稳后调用：三行同时慢慢浮出，从开始浮现算起一共停 hold 秒（业主 2026-12-08：先定三秒，又说太短，改五秒，再改六秒）；背后压一团更深的暗底并把背景虚化，字不被画面干扰，再淡出；点一下屏幕提前收起
 export function showIntro(key, { delay = 0, hold = 6 } = {}) {
   const lines = INTRO[key]; if (!lines) return { dismiss() {} };
   injectCss();
   const el = document.createElement('div'); el.className = 'lv-intro';
   el.innerHTML = lines.map(s => `<p>${s}</p>`).join('');
   document.body.appendChild(el);
+  void el.offsetWidth;   // 先按“看不见”排一次版：否则马上加上 on 时没有淡入，字直接蹦出来
   const timers = [];
   let gone = false;
   const dismiss = () => {
     if (gone) return; gone = true; timers.forEach(clearTimeout); removeEventListener('pointerdown', early, true);
-    el.classList.add('out'); setTimeout(() => el.remove(), 1300);
+    el.classList.add('out'); setTimeout(() => el.remove(), 2100);
   };
   // 字刚出来就被点掉太可惜（开场那一下点击常常就是"开幕"本身）：出来 1.2 秒以后的点击才算
   let armed = false;
   const early = () => { if (armed) dismiss(); };
   addEventListener('pointerdown', early, true);
   const ps = [...el.children];
-  ps.forEach((p, i) => timers.push(setTimeout(() => p.classList.add('on'), (delay + i * .35) * 1000)));
+  ps.forEach(p => timers.push(setTimeout(() => p.classList.add('on'), delay * 1000)));   // 业主（2026-12-08）：三行同时浮现，淡入淡出都慢一点（1.6 秒淡入、2 秒淡出）
   timers.push(setTimeout(() => { armed = true; }, (delay + 1.2) * 1000));
   timers.push(setTimeout(dismiss, (delay + hold) * 1000));
   return { dismiss };
