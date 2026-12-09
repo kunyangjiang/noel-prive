@@ -4,7 +4,7 @@
 //   鸟：灯靠近就飞走，飞向“离灯最远、而且离猫不近”的栖点；最想去的拉环被猫守着时，先扑过去再被吓开。
 //   窗帘：鸟落到拉绳末端的环上，环被拉下，窗帘拉开。
 // 第二段：灯的热融掉雪景球上的霜；霜化开后，球里的小太阳亮起来跟着灯，随即进球里（不再要求绕球半圈）。
-import { clamp, approach } from './geom.js';
+import { clamp, approach, lampRate } from './geom.js';
 
 export const FLOOR = 780;
 export const STOOL = { x: 305, w: 52, top: 700 };
@@ -55,7 +55,7 @@ export function createLogic1({ log, fx = {} }) {
     // 灯：跟着手指走，限制在台口里
     L.tx = clamp(L.tx, 16, 374); L.ty = clamp(L.ty, 70, FLOOR - 100);   // 灯最低停在猫头上方，不挡住猫
     const ox = L.x, oy = L.y;
-    L.x = approach(L.x, L.tx, 10, dt); L.y = approach(L.y, L.ty, 10, dt);
+    { const k = lampRate(L, 10); L.x = approach(L.x, L.tx, k, dt); L.y = approach(L.y, L.ty, k, dt); }
     S.speed = dt > 0 ? dist(ox, oy, L.x, L.y) / dt : 0;
     if (L.lit > 0) L.lit = Math.min(1, L.lit + dt * 2);
     S.pool = L.lit * smooth(330, 620, L.y);                 // 地上光斑的亮度：灯越低越亮

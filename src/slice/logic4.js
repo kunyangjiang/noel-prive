@@ -3,7 +3,7 @@
 // 业主（2026-12-08）：原来这一关的"暖雪变黏"和第 3 关的"暖雪化成水"矛盾，很多人卡住。现在和第 3 关同一套规则——
 //   雪：干粉，球一斜就滑；暖 + 晒到 → 化成水        水：往低处流；冷 → 结冰        冰：不动，能踩；暖 → 化回水
 // 不偷偷关掉融化：①化成的水往两边球壁流走，雪不够填平裂缝就暗一下重来（业主 2026-12-08：这一段只靠倒雪过）；②化成水一样流进吊桶；③路上的雪被晒光了，这一段暗一下回到开头（灯也回原位）。
-import { C, R, skyOf, tempOf, litAt, inPoly, clamp, approach } from './geom.js';
+import { C, R, skyOf, tempOf, litAt, inPoly, clamp, approach, lampRate } from './geom.js';
 
 export const G0 = 530, X0 = 42, DX = 4, N = 77;
 export const colX = i => X0 + i * DX;
@@ -165,7 +165,7 @@ export function createLogic4({ log, fx }) {
   function update(dt, bounds) {
     time += dt;
     L.tx = clamp(L.tx, bounds.x0, bounds.x1); L.ty = clamp(L.ty, bounds.y0, bounds.y1);
-    L.x = approach(L.x, L.tx, 9, dt); L.y = approach(L.y, L.ty, 9, dt);
+    { const k = lampRate(L, 9); L.x = approach(L.x, L.tx, k, dt); L.y = approach(L.y, L.ty, k, dt); }
     const dd = Math.hypot(L.x - C.x, L.y - C.y);
     if (dd < R + 20) { L.x = C.x + (L.x - C.x) / dd * (R + 20); L.y = C.y + (L.y - C.y) / dd * (R + 20); }
     if (!W.L0 && dt > 0) W.L0 = { x: L.x, y: L.y };   // 这一段开头灯在哪：自动重来时放回这里

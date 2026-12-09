@@ -3,7 +3,7 @@
 // 雪要“暖 + 晒到”才化；雪水流进沟；冷 → 水结冰；暖 → 冰化。
 // 小鹿：天黑不走；夜里只走月光照到的地方；冰化了会跳回岸上。
 // 相对灰盒：石檐缩短、抬高，雪堆的可照角度从约 25–43° 放宽（见 design 文档）。
-import { C, R, skyOf, tempOf, litAt, inPoly, clamp, approach } from './geom.js';
+import { C, R, skyOf, tempOf, litAt, inPoly, clamp, approach, lampRate } from './geom.js';
 
 export const G0 = 530;
 export const NOOK = { x0: 112, x1: 140 }, GULLY = { x0: 165, x1: 190, floor: 556 }, KNOLL = { x0: 205, x1: 245, top: 518 }, POND = { x0: 262, x1: 318, y: 534 };
@@ -37,7 +37,7 @@ export function createLogic3({ log, fx }) {
 
   function update(dt, bounds) {
     L.tx = clamp(L.tx, bounds.x0, bounds.x1); L.ty = clamp(L.ty, bounds.y0, bounds.y1);
-    L.x = approach(L.x, L.tx, 9, dt); L.y = approach(L.y, L.ty, 9, dt);
+    { const k = lampRate(L, 9); L.x = approach(L.x, L.tx, k, dt); L.y = approach(L.y, L.ty, k, dt); }
     const dd = Math.hypot(L.x - C.x, L.y - C.y);
     if (dd < R + 20) { L.x = C.x + (L.x - C.x) / dd * (R + 20); L.y = C.y + (L.y - C.y) / dd * (R + 20); }
     const sky = skyOf(L);

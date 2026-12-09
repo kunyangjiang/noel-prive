@@ -109,7 +109,7 @@ export function startPuppet(opts = {}) {
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   // 手指在灯的下面一点：灯不被手指挡住
-  function setLamp(p) { lg.L.tx = p.x; lg.L.ty = p.y - 40; }
+  function setLamp(p) { lg.L.tx = p.x; lg.L.ty = p.y - 40; lg.L.live = performance.now(); }   // live：手指正在拖，灯贴着手指走
 
   // ---------- 界面 ----------
   const ui = document.createElement('div'); ui.className = 'sl-ui';

@@ -3,6 +3,9 @@
 export const C = { x: 195, y: 470 }, R = 165;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const approach = (v, t, rate, dt) => v + (t - v) * (1 - Math.exp(-rate * dt));
+// 灯跟手指的速度（业主 2026-12-09：操作不跟手）：手指正在拖的时候几乎贴着走（约 30 毫秒追上），
+//   松手、回原位、被规则挡住这些自动的移动照样是原来那样软软地过去
+export const lampRate = (L, slow) => L.live && performance.now() - L.live < 160 ? 34 : slow;
 export const X = x => (x - C.x) / R;
 export const Y = y => -(y - C.y) / R;
 export const dx = X0 => C.x + X0 * R;

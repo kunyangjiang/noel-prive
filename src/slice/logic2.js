@@ -3,7 +3,7 @@
 // 鹿是一个影子，只能走在影子里；被光照到就退回最近的影子，无处可退就散掉、回到起点。
 // 灯越低、越偏，影子越长；灯挂在链子上，不能低于一条高度。第 3 段：灯的热让风车转，转盘换一个剪影。
 // 多边形就是画面上皮影的轮廓：判定和画面用的是同一组形状。
-import { clamp, approach } from './geom.js';
+import { clamp, approach, lampRate } from './geom.js';
 
 export const LAMP_R = 12, SHELF = 620, L_MAXY = 400, L_MINY = 70, HOP = 10, LX0 = 10, LX1 = 380;
 export const MILL = { x: 155, y: 462, r: 78 };
@@ -131,7 +131,7 @@ export function createLogic2({ log, fx = {} }) {
     // 灯是挂着的一盏真灯：碰到道具就停在它上面，不会塞进东西里（塞进去的话从哪儿看过去都被挡住，满台全黑）
     for (const o of occluders()) { let x0 = 1e9, x1 = -1e9, y0 = 1e9; for (const [x, y] of o.poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); }
       if (L.tx > x0 - LAMP_R && L.tx < x1 + LAMP_R && L.ty > y0 - LAMP_R) L.ty = y0 - LAMP_R; }
-    L.x = approach(L.x, L.tx, 9, dt); L.y = approach(L.y, L.ty, 9, dt);
+    { const k = lampRate(L, 9); L.x = approach(L.x, L.tx, k, dt); L.y = approach(L.y, L.ty, k, dt); }
     S.goalPulse = Math.max(0, S.goalPulse - dt * .5);
     deer.look = Math.max(0, deer.look - dt);
     deer.moving = false;

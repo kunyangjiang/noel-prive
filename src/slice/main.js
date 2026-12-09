@@ -368,7 +368,7 @@ export function startSlice(opts = {}) {
     gesture = null; cam.frozenAt = null; sfx.unlock();
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  function setLamp(p) { if (!lg) return; lampGlide = null; lg.L.tx = dx(p.x); lg.L.ty = dy(p.y) - 40; }
+  function setLamp(p) { if (!lg) return; lampGlide = null; lg.L.tx = dx(p.x); lg.L.ty = dy(p.y) - 40; lg.L.live = performance.now(); }   // live：手指正在拖，灯贴着手指走
 
   // 非任务互动
   function tapProp(p) {

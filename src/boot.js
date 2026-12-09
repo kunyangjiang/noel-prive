@@ -22,12 +22,12 @@ if (import.meta.env.DEV && q.get('stall') === '1') {
 // ?perf=1：整条旅程每秒的刷新次数和最慢一帧，按"到了哪一关"分组，每 10 秒发回开发电脑（局域网 5199 端口；发不出去就算了）。
 // 大树自己按 30 帧画时这里仍数到 60 次刷新：大树那段以它自己的记录为准
 if (import.meta.env.DEV && q.get('perf') === '1') {
-  const at = () => { try { return JSON.parse(localStorage.getItem('noel-journey'))?.at || '窗前'; } catch { return '?'; } };
-  let n = 0, worst = 0, last = performance.now(), s0 = last, rows = [];
+  const at = () => { try { const j = JSON.parse(localStorage.getItem('noel-journey')); return j ? j.at + (j.sub ? '/' + j.sub : '') : '窗前'; } catch { return '?'; } };   // 到了哪一关、哪一段
+  let n = 0, worst = 0, slow = 0, last = performance.now(), s0 = last, rows = [];   // slow：这一秒里超过 34 毫秒的帧（看得出来的顿）
   const send = () => { if (rows.length) fetch(`http://${location.hostname}:5199/`, { method: 'POST', body: JSON.stringify({ kind: 'journey', ua: navigator.userAgent.slice(0, 40), rows }), keepalive: true }).catch(() => {}); rows = []; };
   const tick = now => {
-    const dt = now - last; last = now; n++; worst = Math.max(worst, dt);
-    if (now - s0 >= 1000) { rows.push([at(), Math.round(n * 1000 / (now - s0)), Math.round(worst), (window.__auds || []).map(a => a.state).join(' | ')]); n = 0; worst = 0; s0 = now; if (rows.length >= 10) send(); }
+    const dt = now - last; last = now; n++; worst = Math.max(worst, dt); if (dt > 34) slow++;
+    if (now - s0 >= 1000) { rows.push([at(), Math.round(n * 1000 / (now - s0)), Math.round(worst), (window.__auds || []).map(a => a.state).join(' | '), slow]); n = 0; worst = 0; slow = 0; s0 = now; if (rows.length >= 10) send(); }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick); addEventListener('pagehide', send);
