@@ -69,7 +69,37 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       d[k] = Math.abs(src[k] - d[k]) > 40 ? src[k] : approach1(d[k], src[k], 14, dt);
     }
   }
-  function updateLayers() {
+  // 业主（2026-12-09 手机实测）：后三段在手机上只有三十几帧，每帧脚本约 13 毫秒，几乎全花在这里——雪、冰、水三层表面原来每帧都整块重算、重算法线、重新上传，
+  //   哪怕什么都没动。现在先看每列的输入（地面、冰、雪、水、流向、霜、化冰、湿）有没有变，没变就整段跳过；变了也只给真的动了的那一层重算法线、上传
+  const sig = new Float32Array(N * 8);
+  let chS = false, chI = false, chW = false, chA = false;
+  // 和 three 的 computeVertexNormals 同样的算法（每个三角形的叉积按面积累加到三个顶点上、再归一），只是直接在数组上算、不造临时向量：手机上快得多，画出来一模一样
+  const SIDX = Uint32Array.from(sidx);
+  function gridNormals(g) {
+    const p = g.attributes.position.array; let na = g.attributes.normal;
+    if (!na) { na = new THREE.BufferAttribute(new Float32Array(p.length), 3); g.setAttribute('normal', na); }
+    const n = na.array; n.fill(0);
+    for (let t = 0; t < SIDX.length; t += 3) {
+      const a = SIDX[t] * 3, b = SIDX[t + 1] * 3, c = SIDX[t + 2] * 3;
+      const cbx = p[c] - p[b], cby = p[c + 1] - p[b + 1], cbz = p[c + 2] - p[b + 2];
+      const abx = p[a] - p[b], aby = p[a + 1] - p[b + 1], abz = p[a + 2] - p[b + 2];
+      const x = cby * abz - cbz * aby, y = cbz * abx - cbx * abz, z = cbx * aby - cby * abx;
+      n[a] += x; n[a + 1] += y; n[a + 2] += z; n[b] += x; n[b + 1] += y; n[b + 2] += z; n[c] += x; n[c + 1] += y; n[c + 2] += z;
+    }
+    for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+    na.needsUpdate = true;
+  }
+  const setY = (arr, i, y) => { const o = arr[i * 3 + 1]; arr[i * 3 + 1] = y; return Math.abs(o - y) > 1e-6; };
+  function layersDirty() {
+    let ch = false;
+    for (let k = 0; k < N; k++) {
+      const b = k * 8, v = [S.gnd[k], dI[k], dS[k], dW[k], S.flux[k], frost[k], thaw[k], wetS[k]];
+      for (let q = 0; q < 8; q++) if (Math.abs(sig[b + q] - v[q]) > 1e-5) { sig[b + q] = v[q]; ch = true; }
+    }
+    return ch;
+  }
+  function updateLayers(all = false) {
+    chS = chI = chW = chA = all;
     for (let k = 0; k < N; k++) for (let j = 0; j < NZ; j++) {
       const z = -ZW + 2 * ZW * j / (NZ - 1), i = k * NZ + j, x = X(colX(k));
       const g0 = S.gnd[k], ice = dI[k], sn = dS[k], w = dW[k];
@@ -92,18 +122,19 @@ export function buildDio4(S, { style = 'wood' } = {}) {
         const sb = sn > .25 ? snowTop - .001 : base;   // 雪正在化：化出来的水在雪面上淌成一道道蓝的细流
         wTop = sp > .02 ? sb + ((.8 + Math.min(2.5, w * .6) + 1.2 * Math.min(1, fl * 2)) / 165) * sp + .0025 : base - .012;
       }
-      frostA[i] = frost[k]; flowA[i] = S.flux[k] * (wv > .1 && !streamy ? prof(z) : 1); thawA[i] = thaw[k]; wetA[i] = Math.min(1, wetS[k]);
-      sv[i * 3] = x; sv[i * 3 + 1] = snowTop; sv[i * 3 + 2] = z;
-      iceL.v[i * 3] = x; iceL.v[i * 3 + 1] = iceTop; iceL.v[i * 3 + 2] = z;
-      waterL.v[i * 3] = x; waterL.v[i * 3 + 1] = wTop; waterL.v[i * 3 + 2] = z;
+      const flA = S.flux[k] * (wv > .1 && !streamy ? prof(z) : 1), we = Math.min(1, wetS[k]);
+      if (frostA[i] !== frost[k] || flowA[i] !== flA || thawA[i] !== thaw[k] || wetA[i] !== we) { frostA[i] = frost[k]; flowA[i] = flA; thawA[i] = thaw[k]; wetA[i] = we; chA = true; }
+      sv[i * 3] = x; iceL.v[i * 3] = x; waterL.v[i * 3] = x; sv[i * 3 + 2] = iceL.v[i * 3 + 2] = waterL.v[i * 3 + 2] = z;
+      if (setY(sv, i, snowTop)) chS = true;
+      if (setY(iceL.v, i, iceTop)) chI = true;
+      if (setY(waterL.v, i, wTop)) chW = true;
     }
-    sg.attributes.position.needsUpdate = true; sg.computeVertexNormals();
-    iceL.g.attributes.position.needsUpdate = true; iceL.g.computeVertexNormals();
-    waterL.g.attributes.position.needsUpdate = true; waterL.g.computeVertexNormals();
-    waterL.g.attributes.aFrost.needsUpdate = waterL.g.attributes.aFlow.needsUpdate = iceL.g.attributes.aThaw.needsUpdate = true;
-    if (sg.attributes.aWet) sg.attributes.aWet.needsUpdate = true;
+    if (chS) { sg.attributes.position.needsUpdate = true; gridNormals(sg); }
+    if (chI) { iceL.g.attributes.position.needsUpdate = true; gridNormals(iceL.g); }
+    if (chW) { waterL.g.attributes.position.needsUpdate = true; gridNormals(waterL.g); }
+    if (chA) { waterL.g.attributes.aFrost.needsUpdate = waterL.g.attributes.aFlow.needsUpdate = iceL.g.attributes.aThaw.needsUpdate = true; if (sg.attributes.aWet) sg.attributes.aWet.needsUpdate = true; }
   }
-  updateLayers();
+  layersDirty(); updateLayers(true);
 
   const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
   // 水汽：雪和冰化的地方冒出来，慢慢往上飘、散开（业主 2026-12-08：冰在不注意的时候化了，要看得出来）
@@ -191,6 +222,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
   const prevSnow = Float32Array.from(S.snow);
 
   function update(lg, dt, t, sunAmt) {
+    const M = window.__PFm || null;   // ?perf=1 测速时分段计时（平时是 null，不做事）
     const tick = true, dtA = dt; // 试玩后去掉了定格节奏：会被当成掉帧
     // 每列的状态慢慢跟上：冷下来、有水 → 霜花一点点长满；暖起来、有冰 → 冰面湿亮；雪正在化 → 湿
     const cold = lg.W.T < -.3, warm = lg.W.T > .3;
@@ -200,7 +232,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       thaw[k] = approach1(thaw[k], warm && S.ice[k] > .2 ? 1 : 0, warm ? 2 : 1.2, dt);
       wetS[k] = approach1(wetS[k], S.snow[k] > .2 && S.melt[k] > 0 ? 1 : S.water[k] > .5 && S.snow[k] > .2 ? .7 : 0, 3, dt);
     }
-    follow(dt); if (tick) updateLayers();
+    if (M) M('d:frost'); follow(dt); if (M) M('d:follow'); if (tick && layersDirty()) updateLayers(); if (M) M('d:layers');
     [groundM, snowM, waterM, iceM].forEach(m => { m.userData.uniforms.uSun.value = sunAmt; m.userData.uniforms.uTime.value = t; });
     // 流动的地方扬起雪粉
     for (let k = 0; k < N; k++) {
@@ -212,7 +244,7 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       if (plife[i] <= 0) { ppos[i * 3 + 1] = -5; continue; }
       pvel[i * 3 + 1] -= dt * .5; ppos[i * 3] += pvel[i * 3] * dt; ppos[i * 3 + 1] += pvel[i * 3 + 1] * dt; ppos[i * 3 + 2] += pvel[i * 3 + 2] * dt; plife[i] -= dt * 1.4;
     }
-    pg.attributes.position.needsUpdate = true;
+    pg.attributes.position.needsUpdate = true; if (M) M('d:puff');
     // 化的地方冒水汽
     for (let k = 0; k < N; k++) if (S.melt[k] > 0 && Math.random() < Math.min(.35, S.melt[k] * 2)) wisp(X(colX(k)) + (Math.random() - .5) * .02, Y(S.gnd[k] - S.ice[k] - Math.max(S.snow[k], S.water[k])) + .01, (Math.random() - .5) * .3);
     // 水流：亮点顺着流向在水面上走
@@ -223,15 +255,15 @@ export function buildDio4(S, { style = 'wood' } = {}) {
       if (!gvel[i * 2 + 1]) { const px = dx(gpos[i * 3]), k = Math.max(0, Math.min(N - 1, Math.round((px - colX(0)) / 4))); gpos[i * 3 + 1] = Y(S.gnd[k] - S.ice[k] - Math.max(S.snow[k], 1, S.water[k])) + .006; if (S.water[k] < .3 && !(S.flux[k])) glife[i] = 0; }
       const a = Math.sin(Math.max(0, glife[i]) * Math.PI) * .7; gcol[i * 3] = a * .85; gcol[i * 3 + 1] = a * .95; gcol[i * 3 + 2] = a;
     }
-    glg.attributes.position.needsUpdate = true; glg.attributes.color.needsUpdate = true;
-    if (rig) updateRig(dt, t);
+    glg.attributes.position.needsUpdate = true; glg.attributes.color.needsUpdate = true; if (M) M('d:glint');
+    if (rig) updateRig(dt, t); if (M) M('d:rig');
     for (let i = 0; i < SN; i++) {
       if (slife[i] <= 0) { slife[i] = 0; continue; }
       slife[i] -= dt / 2.4; svel[i * 3 + 1] *= Math.exp(-.4 * dt);   // 越飘越慢，散开
       spos[i * 3] += (svel[i * 3] + Math.sin(t * 1.3 + sseed[i] * 9) * .012) * dt; spos[i * 3 + 1] += svel[i * 3 + 1] * dt; spos[i * 3 + 2] += svel[i * 3 + 2] * dt;
     }
     steamM.uniforms.uTime.value = t; steamM.uniforms.uH.value = window.innerHeight * Math.min(2, window.devicePixelRatio || 1);
-    stg.attributes.position.needsUpdate = true; stg.attributes.aLife.needsUpdate = true;
+    stg.attributes.position.needsUpdate = true; stg.attributes.aLife.needsUpdate = true; if (M) M('d:steam');
     if (pondM) {
       const ice = S.pond.ice;
       pondFr = approach1(pondFr, cold ? Math.min(1, ice * 1.6) : ice, 4, dt); pondTh = approach1(pondTh, warm && ice > .02 ? 1 : 0, 2, dt);

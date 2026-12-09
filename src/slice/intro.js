@@ -14,15 +14,19 @@ function injectCss() {
   st.textContent = `
   .lv-intro{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);z-index:7;pointer-events:none;text-align:center;padding:0 3vw;white-space:nowrap;
     font-family:Georgia,"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif;color:#f4e6cc;
-    font-size:clamp(12px,3.8vw,19px);line-height:2.05;letter-spacing:.08em;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.9),0 0 24px rgba(0,0,0,.6);transition:opacity 2s ease}
-  .lv-intro p{margin:0;opacity:0;transform:translateY(5px);transition:opacity 1.6s ease,transform 1.8s ease}
-  .lv-intro p.on{opacity:1;transform:none}
+    font-size:clamp(12px,3.8vw,19px);line-height:2.05;letter-spacing:.08em;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.9),0 0 24px rgba(0,0,0,.6);
+    opacity:0;transition:opacity 1.5s cubic-bezier(.33,0,.25,1)}
+  /* 业主（2026-12-09 精致化）：暗底原来一加进页面就整块出现，字过一会儿才浮出来，节奏不对。现在暗底和虚化跟着容器一起慢慢起来，
+     字晚 0.35 秒、从微微的虚影里浮出来、往上落定；收起时暗底和字一起淡 */
+  .lv-intro.on{opacity:1}
+  .lv-intro p{margin:0;opacity:0;transform:translateY(6px);filter:blur(2.5px);transition:opacity 1.8s cubic-bezier(.33,0,.25,1) .35s,transform 2.4s cubic-bezier(.2,.6,.2,1) .35s,filter 1.8s cubic-bezier(.33,0,.25,1) .35s}
+  .lv-intro p.on{opacity:1;transform:none;filter:none}
   .lv-intro p:last-child{margin-top:.5em;color:#ffe2ad}
   .lv-intro::before{content:'';position:absolute;left:-8vw;right:-8vw;top:-2.6em;bottom:-2.6em;z-index:-1;
     background:radial-gradient(ellipse 60% 52% at 50% 50%,rgba(10,7,4,.82),rgba(10,7,4,.62) 50%,rgba(10,7,4,0) 100%);
     -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
     -webkit-mask-image:radial-gradient(ellipse 60% 52% at 50% 50%,#000 45%,transparent 100%);mask-image:radial-gradient(ellipse 60% 52% at 50% 50%,#000 45%,transparent 100%)}
-  .lv-intro.out{opacity:0}`;
+  .lv-intro.on.out{opacity:0;transition:opacity 2s ease}`;
   document.head.appendChild(st);
 }
 
@@ -46,6 +50,7 @@ export function showIntro(key, { delay = 0, hold = 6, onGone = null } = {}) {
   const early = () => { if (armed) dismiss(); };
   addEventListener('pointerdown', early, true);
   const ps = [...el.children];
+  timers.push(setTimeout(() => el.classList.add('on'), delay * 1000));
   ps.forEach(p => timers.push(setTimeout(() => p.classList.add('on'), delay * 1000)));   // 业主（2026-12-08）：三行同时浮现，淡入淡出都慢一点（1.6 秒淡入、2 秒淡出）
   timers.push(setTimeout(() => { armed = true; }, (delay + 1.2) * 1000));
   timers.push(setTimeout(dismiss, (delay + hold) * 1000));

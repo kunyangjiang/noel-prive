@@ -523,20 +523,28 @@ export function startSlice(opts = {}) {
   // 调试步进：窗口在后台时浏览器会把动画降到每秒一帧，用它按 60 帧推进同一个主循环（只用于检查画面）
   let virtualMs = q.has('freeze') ? performance.now() : null;   // &freeze：只用于截图检查，时间只在调试步进时走
   let benchHold = false;   // ?perf=1&bench=1 测速时停住主循环
-  function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null && !benchHold) frame(ms); }
+  // ?perf=1（只在本机测试地址）：正常游玩时每秒记一行——帧率、每帧脚本（不含画）、交给显卡（render 调用本身）、显卡真正画完一帧（每秒抽一帧读回一个像素等它画完），
+  //   哪一段、在不在倾斜、雪/水/冰/粒子多少；每 10 秒发回开发电脑（局域网 5199 端口）。找"第 4 关三段在手机上只有 24 帧"是卡在哪
+  const PF = import.meta.env.DEV && q.get('perf') === '1' && q.get('bench') !== '2' ? { n: 0, js: 0, sub: 0, gpu: -1, sec: performance.now(), rows: [], sample: false, lastSub: 0, px: new Uint8Array(4), acc: {}, m0: 0, m(k) { const n = performance.now(); this.acc[k] = (this.acc[k] || 0) + n - this.m0; this.m0 = n; } } : null;
+  if (PF) window.__PFm = k => PF.m(k);
+  if (PF) setInterval(() => { if (!PF.rows.length) return; const rows = PF.rows.splice(0); fetch(`http://${location.hostname}:5199/`, { method: 'POST', body: JSON.stringify({ kind: 'globeframe', rows }) }).catch(() => {}); }, 10000);
+  function loop(ms) { if (!alive) return; requestAnimationFrame(loop); if (virtualMs === null && !benchHold) { if (!PF) frame(ms); else { const a = performance.now(); frame(ms); PF.js += performance.now() - a - PF.lastSub; PF.n++;
+    const now = performance.now(); if (now - PF.sec >= 1000) { const n = Math.max(1, PF.n), S = lg && lg.S;
+      PF.rows.push([SEGS[segI] && SEGS[segI].name, mode, Math.round(PF.n * 1000 / (now - PF.sec)), +(PF.js / n).toFixed(1), +(PF.sub / n).toFixed(1), PF.gpu, lg && lg.W ? +lg.W.tilt.toFixed(2) : 0, S ? [S.melting ? 'melt' : '', S.freezing ? 'freeze' : ''].join('') : '', Object.fromEntries(Object.entries(PF.acc).map(([k, v]) => [k, +(v / n).toFixed(2)]))]); PF.acc = {};
+      PF.n = 0; PF.js = 0; PF.sub = 0; PF.sec = now; PF.sample = true; } } } }
   function frame(ms) {
     if (!alive) return;
     if (!ready) { last = ms; return; }   // 光幕还盖着，等预热
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; const t = ms / 1000;
-    modeT += dt;
+    modeT += dt; if (PF) PF.m0 = performance.now();
 
     // 镜头可见范围 → 灯笼能去的地方（设计坐标）。只在拖灯时按当前镜头更新：
     // 按住底座时镜头会去跟雪球，范围跟着移动会把灯推近球、自己变暖（试玩反馈）
     const swaying = (gesture && gesture.kind === 'tilt') || ballFocus > .02 || Math.abs(tiltNow()) > .01;
-    if (!lampRange || (gesture && gesture.kind === 'lamp') || !swaying) lampRange = lampBounds();
+    if (!lampRange || (gesture && gesture.kind === 'lamp') || !swaying) lampRange = lampBounds(); if (PF) PF.m('bounds');
     const bounds = lampRange;
     const operable = mode === 'play';
-    log.tick(dt, { down: !!gesture, operable });
+    log.tick(dt, { down: !!gesture, operable }); if (PF) PF.m('log');
     // 第 4 关走进死局、画面要暗下去重来时，灯也滑回原位
     { const r = lg && lg.W ? lg.W.refill : 0; if (r > 0 && !(refill0 > 0) && !lampGlide) glideHome(lg.L); refill0 = r; }
     let gp = null;
@@ -546,7 +554,7 @@ export function startSlice(opts = {}) {
       lg.L.x = lg.L.tx = gp.x; lg.L.y = lg.L.ty = gp.y;
       if (k >= 1) lampGlide = null;
     }
-    if (lg) lg.update(mode === 'arrive' || (mode === 'trans' && trans && trans.swapped) ? 0 : mode === 'play' || mode === 'end' ? dt : dt * .5, bounds);   // 落进来的时候、换段换到新一段以后规则不走：鹿站在起点等你接手（和点「重来」、刷新回来的位置一样）
+    if (lg) lg.update(mode === 'arrive' || (mode === 'trans' && trans && trans.swapped) ? 0 : mode === 'play' || mode === 'end' ? dt : dt * .5, bounds); if (PF) PF.m('lg');   // 落进来的时候、换段换到新一段以后规则不走：鹿站在起点等你接手（和点「重来」、刷新回来的位置一样）
     if (!gp && lg && mode === 'trans') gp = LAMP_HOME;
     if (gp) { lg.L.x = lg.L.tx = gp.x; lg.L.y = lg.L.ty = gp.y; if (lg.W) lg.W.T = 0; else if (lg.S && 'T' in lg.S) lg.S.T = 0; }
     lampPos = { x: lg.L.x, y: lg.L.y };
@@ -557,8 +565,8 @@ export function startSlice(opts = {}) {
     if (!lg.W) { const s0 = shakeTilt; shakeVel += ((shakeT - shakeTilt) * 60 - shakeVel * 7) * dt; shakeTilt += shakeVel * dt; }
     const tilt = tiltNow(), tiltVel = lg.W ? (lg.W.tiltVel || 0) : shakeVel;
     interior.inner.rotation.z = -tilt; shell.base.rotation.z = -tilt;
-    const flurryE = interior.updateFlakes(dt, t, -tiltVel * .5);
-    updateGrains(dt, trans ? trans.t : 99);
+    const flurryE = interior.updateFlakes(dt, t, -tiltVel * .5); if (PF) PF.m('flakes');
+    updateGrains(dt, trans ? trans.t : 99); if (PF) PF.m('grains');
 
     // 段落推进
     if (mode === 'play') {
@@ -688,8 +696,8 @@ export function startSlice(opts = {}) {
     if (finale.group.parent) finale.dots.forEach((d, i) => d.material.opacity = .2 + .15 * Math.sin(t * 2 + i));
     // 球里的东西
     const sunAmt = up && T > -.3 ? 1 : 0;
-    if (dio) dio.update(lg, dt, t, sunAmt);
-    ext.update(dt, t, { seg: segI, night });
+    if (dio) dio.update(lg, dt, t, sunAmt); if (PF) PF.m('dio');
+    ext.update(dt, t, { seg: segI, night }); if (PF) PF.m('ext');
     if (mode === 'arrive') updateArrive(modeT, dt, t);
     shell.knobGlow.material.opacity = ((!everRocked && segI === 0 && modeT > 20) || (!everTilted && segI === 1)) && mode === 'play' ? .12 + .1 * Math.sin(t * 3.5) : 0;
     $('.sl-hand').classList.toggle('on', mode === 'play' && segI === 1 && !everTilted && modeT > 8);
@@ -701,15 +709,19 @@ export function startSlice(opts = {}) {
     if (lg.deer.moving) { stepT += dt; if (stepT > .32) { stepT = 0; sfx.step(.25); } }
 
     // ---- 提示卡 ----
-    tb.update(dt, { show: mode === 'play' && !trans });
+    tb.update(dt, { show: mode === 'play' && !trans }); if (PF) PF.m('tb');
     ui.classList.toggle('playing', mode === 'play');
 
     // ---- 画 ----
     room.outside.material.uniforms.uTime.value = t;
+    if (PF) PF.m('rest');
+    const r0 = PF ? performance.now() : 0;
     renderer.clear();
     renderer.render(room.scene, camera);
     renderer.render(interior.scene, camera);
     renderer.render(glassScene, camera);
+    if (PF) { const r1 = performance.now(); PF.lastSub = r1 - r0; PF.sub += PF.lastSub;
+      if (PF.sample) { PF.sample = false; const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PF.px); PF.gpu = +(performance.now() - r0).toFixed(1); PF.lastSub += performance.now() - r1; } }
   }
   requestAnimationFrame(loop);
   const advance = sec => { if (virtualMs === null) virtualMs = last; const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { virtualMs += 1000 / 60; frame(virtualMs); } };
@@ -728,7 +740,8 @@ export function startSlice(opts = {}) {
   /* ?perf=1&bench=1：自动测速（只在测试地址里，不是游玩测试）。第 3 关和第 4 关三段各停在开头，
      每种设置连画若干帧、每帧都等显卡画完（读回一个像素），得到真实的"每帧毫秒数"；最后一列是正常播放的帧率。
      结果显示在屏幕上，同时发回开发电脑（局域网 5199 端口）。 */
-  if (import.meta.env.DEV && q.get('perf') === '1' && q.get('bench') === '1') (async () => {
+  if (import.meta.env.DEV && q.get('perf') === '1' && q.get('bench') === '2') (async () => {   // 原来是 bench=1；手机浏览器会把地址自动补全成旧的 bench=1，测正常游玩时改用 bench=2 才自动测速
+
     await warmed;
     const gl = renderer.getContext(), px = new Uint8Array(4), raf = () => new Promise(r => requestAnimationFrame(r));
     const box = document.createElement('pre'); box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:60vh;overflow:auto;margin:0;padding:8px;font:11px/1.35 monospace;background:#000d;color:#9f9;z-index:60;white-space:pre-wrap;pointer-events:none';
@@ -750,6 +763,10 @@ export function startSlice(opts = {}) {
       ['不更新阴影', () => { once(); renderer.shadowMap.autoUpdate = false; }, () => { renderer.shadowMap.autoUpdate = true; }],
       ['无绒光', () => { undo = setProp('sheen', 0); }, () => undo()],
       ['无清漆', () => { undo = setProp('clearcoat', 0); }, () => undo()],
+      // 毛毡的细节（纤维、针脚、绒团的噪声）关掉：只留底色和绒光，看噪声本身占多少
+      ['无毡纹', () => { undo = (() => { const back = []; mats().filter(m => m.userData.felt).forEach(m => { back.push([m, m.onBeforeCompile, m.customProgramCacheKey]); const ob = m.onBeforeCompile, ck = m.customProgramCacheKey; m.onBeforeCompile = sh => { ob(sh); sh.fragmentShader = sh.fragmentShader.replace('float fH = feltH(fTint);', 'float fH = 0.0; fTint = 1.0;'); }; m.customProgramCacheKey = () => ck() + '|bench-nofib'; m.needsUpdate = true; }); return () => back.forEach(([m, ob, ck]) => { m.onBeforeCompile = ob; m.customProgramCacheKey = ck; m.needsUpdate = true; }); })(); }, () => undo()],
+      // 毛毡整个换成普通材质（同色）：毛毡能省下的上限
+      ['普通材质', () => { undo = (() => { const back = []; interior.scene.traverse(o => { if (o.material && o.material.userData && o.material.userData.felt) { back.push([o, o.material]); o.material = new THREE.MeshStandardMaterial({ color: o.material.color, roughness: 1 }); } }); return () => back.forEach(([o, m]) => { o.material.dispose(); o.material = m; }); })(); }, () => undo()],
       ['分辨率1', () => { renderer.setPixelRatio(1); resize(); }, () => { renderer.setPixelRatio(pr0); resize(); }],
       ['不画房间', () => skip.room = true, () => skip.room = false],
       ['不画球内', () => skip.inner = true, () => skip.inner = false],
