@@ -514,9 +514,18 @@ export function startCross(opts = {}) {
   const introFx = {};
   const base = [.07, .075, .095];
   let alive = true, back = null;
+  // ?perf=1（只在本机测试地址）：开场那一下卡在哪——一帧超过 50 毫秒就记下：这帧离上一帧多久、开场进行到哪、脚本和画各花多久、这帧新编了几个着色器程序；
+  //   前 20 秒每 5 秒发回开发电脑（局域网 5199 端口）
+  const PFX = import.meta.env.DEV && q.get('perf') === '1' ? { rows: [], t0: performance.now(), prog: 0, lastEnd: 0 } : null;
+  if (PFX) {
+    const lp = WebGL2RenderingContext.prototype.linkProgram; WebGL2RenderingContext.prototype.linkProgram = function (...a) { PFX.prog++; return lp.apply(this, a); };
+    const send = () => { if (PFX.rows.length) fetch(`http://${location.hostname}:5199/`, { method: 'POST', body: JSON.stringify({ kind: 'crossframe', rows: PFX.rows.splice(0) }) }).catch(() => {}); };
+    [5, 10, 15, 20, 30].forEach(s => setTimeout(send, s * 1000));
+  }
   function frame(ms) {
     if (!alive) return;
     requestAnimationFrame(frame);
+    const pf0 = PFX ? performance.now() : 0, pfProg = PFX ? PFX.prog : 0;
     const dt = Math.min(.05, (ms - last) / 1000); last = ms; T += dt;
     log.tick(dt, { down: gesture, operable: !busy && mode === 'play' });
     if (finT >= 0) finT += dt;
@@ -671,7 +680,11 @@ export function startCross(opts = {}) {
       const v = new THREE.Vector3(0, starTop(), 0).project(camera);
       import('../art/greeting.js').then(m => m.showGreeting(document.body, { from: [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] }));
     }
+    const pf1 = PFX ? performance.now() : 0;
     composer.render(dt);
+    if (PFX) { const pf2 = performance.now(), gap = PFX.lastEnd ? pf0 - PFX.lastEnd : 0;
+      if (pf2 - pf0 > 50 || gap > 50) PFX.rows.push({ at: Math.round(pf0 - PFX.t0), gap: Math.round(gap), js: Math.round(pf1 - pf0), draw: Math.round(pf2 - pf1), mode, modeT: +modeT.toFixed(2), newProgs: PFX.prog - pfProg, fx: JSON.stringify(introFx) });
+      PFX.lastEnd = pf2; }
   }
   // 预热：平时藏着的东西（拖动时的导轨和圆点、顶上的光柱）和结出来的玻璃，着色器现在就编好。
   // 原来第一次结玻璃、第一次拖窗时现编，手机上会停一下；现在第 4 关交过来的光幕还盖着

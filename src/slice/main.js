@@ -569,6 +569,8 @@ export function startSlice(opts = {}) {
     updateGrains(dt, trans ? trans.t : 99); if (PF) PF.m('grains');
 
     // 段落推进
+    // ?perf=1&handoff（只在本机测试地址，测衔接用，不是游玩测试）：开始玩 3 秒后直接走结尾、交给第 5 关，测从玻璃球接过去时卡在哪
+    if (import.meta.env.DEV && mode === 'play' && modeT > 3 && !trans && q.get('perf') === '1' && q.has('handoff')) beginOutro();
     if (mode === 'play') {
       if ((lg.S.done && !lg.W) || (lg.W && lg.W.stageDone)) { if (segI < SEGS.length - 1) beginTransition(segI + 1); else beginOutro(); }
       if (log.sinceState > HINT_AT[hintN] && hintN < HINT_AT.length) { hintN++; log.hint(hintN); dio.hint(hintN, lg.W ? lg : lg.deer.why); }

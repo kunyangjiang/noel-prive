@@ -939,6 +939,9 @@ function unlockAudioSession() {   // 必须在玩家的手势里调用
   if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
   if (!keepAlive && !opts.ctx && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
     keepAlive = new Audio(silentWav()); keepAlive.loop = true; keepAlive.setAttribute('playsinline', ''); try { const p = keepAlive.play(); if (p && p.catch) p.catch(() => {}); } catch { /* 夸克等：play() 不返回 Promise */ } }
+  // 刷新或直接打开结尾时，声音的环境是页面一打开就建的（没有手势）。iPhone 上这样建的会一直停在"被打断"，
+  //   之后再怎么点也起不来（2026-12-09 手机实测：全程没声音）。这时在玩家的手势里换一个新的，音轨解码好的不用重来
+  if (ctx && !opts.ctx && ctx.state !== 'running') { try { ctx.close(); } catch { /* 无妨 */ } ctx = null; audioReady = null; }
   if (!ctx) ctx = opts.ctx || new (window.AudioContext || window.webkitAudioContext)();
   ctx.resume?.();
 }
@@ -952,7 +955,7 @@ function initAudio() {
   const w = ctx.createBufferSource(); w.buffer = nb; w.loop = true; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; wg = ctx.createGain(); wg.gain.value = 0;
   w.connect(lp); lp.connect(wg); wg.connect(sfx); w.start();
   if (JOURNEY) preloadGreetSound(ctx);
-  return audioReady = (async () => { buffer = extendBuffer(ctx, await ctx.decodeAudioData((await fetchAudio).slice(0))); })();
+  return audioReady = (async () => { if (!buffer) buffer = extendBuffer(ctx, await ctx.decodeAudioData((await fetchAudio).slice(0))); })();
 }
 async function startAudio(fromT) {
   unlockAudioSession();
@@ -1248,7 +1251,7 @@ warmed.then(async () => { while (HOLD.state === 'pre') await new Promise(r => se
     const sc = ang + Math.abs(up * 180 / Math.PI - 2) * .5 + Math.abs(dist - 8) * .3; if (sc < bs) { bs = sc; best = f; } }
   xmas.setHero(best || macroF, HERO_T, { size: 1.15 }); }
 // ?perf=1：在左上角显示帧率、每帧脚本耗时、绘制调用数、渲染分辨率（真机上判断是 CPU 还是 GPU 拖慢）
-const PERF = import.meta.env.DEV && qs.get('perf') === '1', perf = { n: 0, cpu: 0, t0: performance.now(), last: performance.now(), worst: 0, txt: '', seg: {}, m: 0 };
+const PERF = import.meta.env.DEV && qs.get('perf') === '1', perf = { n: 0, cpu: 0, t0: performance.now(), last: performance.now(), worst: 0, txt: '', seg: {}, m: 0, rows: [], gpu: -1, gpuReq: false, px: new Uint8Array(4) };
 // ?perf=1 的测试面板：点按开关，看帧率变化，在真机上找出到底是谁慢（只在测试地址里出现）
 const TEST = { pool: OPT, off: new Map() };
 if (PERF) {
@@ -1379,12 +1382,17 @@ function frame(ts) {
   if (TEST.pool) poolLights(); else for (const l of PL) l.visible = true;
   zeroCull(true);
   for (const list of TEST.off.values()) for (const o of list) o.visible = false;
-  pm('其他'); composer.render(); zeroCull(false); pm('提交渲染');
+  pm('其他'); const pr0 = PERF ? performance.now() : 0; composer.render(); zeroCull(false); pm('提交渲染');
+  if (PERF && perf.gpuReq) { perf.gpuReq = false; const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, perf.px); perf.gpu = Math.round(performance.now() - pr0); perf.m = performance.now(); }   // 每秒抽一帧等显卡画完：这一帧显卡真正要多久
   if (END.snapReq) takeSnap();   // 必须紧跟在画完之后：这时画布里还是这一帧
   if (PERF) { perf.n++; perf.cpu += performance.now() - f0; const el = f0 - perf.t0;
     if (el > 1000) { perf.txt = `
 ${(perf.n * 1000 / el).toFixed(0)} fps · 脚本 ${(perf.cpu / perf.n).toFixed(1)} ms · 最慢一帧 ${perf.worst.toFixed(0)} ms · ${renderer.info.render.calls} 次绘制 · ${(renderer.info.render.triangles / 1e6).toFixed(2)}M 三角 · ${renderer.domElement.width}×${renderer.domElement.height}${ADAPT.log.length ? ' · ' + ADAPT.log.join(' ') : ''}
-` + Object.entries(perf.seg).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / perf.n).toFixed(1)}`).join(' · '); perf.seg = {}; perf.n = 0; perf.cpu = 0; perf.worst = 0; perf.t0 = f0; } }
+` + Object.entries(perf.seg).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / perf.n).toFixed(1)}`).join(' · ');
+      // 同样的数据每秒一行，攒 10 行发回开发电脑：镜头、帧率、脚本、显卡画完一帧、各段脚本
+      perf.rows.push([+t.toFixed(1), sh.name, Math.round(perf.n * 1000 / el), +(perf.cpu / perf.n).toFixed(1), perf.gpu, clock.mode + '/' + (ctx ? ctx.state : '-'), renderer.info.render.calls, Object.fromEntries(Object.entries(perf.seg).filter(([, v]) => v / perf.n >= .2).map(([k, v]) => [k, +(v / perf.n).toFixed(1)])), ADAPT.half ? 30 : 60]);
+      if (perf.rows.length >= 10) fetch(`http://${location.hostname}:5199/`, { method: 'POST', body: JSON.stringify({ kind: 'treeframe', rows: perf.rows.splice(0) }), keepalive: true }).catch(() => {});
+      perf.gpuReq = true; perf.seg = {}; perf.n = 0; perf.cpu = 0; perf.worst = 0; perf.t0 = f0; } }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1396,7 +1404,9 @@ window.__god = { villageHouses, world, camera, C, tNow, V, deer3, room, renderer
 /* ================= ?perf=1&bench=1：自动测速（只在测试地址里） =================
    在几个关键时刻定格，每种设置连画若干帧、每帧都等显卡画完（读回一个像素），得到真实的"每帧毫秒数"（不受 60 帧上限遮挡）。
    结果显示在屏幕上，同时发回开发电脑（局域网 5199 端口）。这不是游玩测试，只量速度。 */
-if (PERF && qs.get('bench') === '1') (async () => {
+// ?perf=1&bench=3：只量最慢的那几镜（五团火出发、汇入、生长、神变小、回望开头、第 5 团火），每一项单独关掉或降一档，看各省多少（2026-12-10）
+const BENCH3 = qs.get('bench') === '3';
+if (PERF && (qs.get('bench') === '1' || BENCH3)) (async () => {
   await warmed; const g = window.__god, gl = renderer.getContext(), px = new Uint8Array(4);
   const lake = scene.children.find(c => c.type === 'Reflector');
   let fm = null; scene.traverse(o => { if (o.userData?.depthPre) fm = o; }); const pre = fm.userData.depthPre;
@@ -1411,7 +1421,20 @@ if (PERF && qs.get('bench') === '1') (async () => {
   }
   function ms() { once(); once(); const r = []; for (let b = 0; b < 3; b++) { const a = performance.now(); for (let i = 0; i < 8; i++) once(); r.push((performance.now() - a) / 8); } r.sort((x, y) => x - y); return +r[1].toFixed(1); }
   const pr0 = renderer.getPixelRatio();
-  const CFG = [
+  const dbs = renderer.getDrawingBufferSize(new THREE.Vector2()), lrt = lake.getRenderTarget(), lw = lrt.width, lh = lrt.height;
+  const samp = n => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = n; rt.dispose(); } }, s0 = composer.renderTarget1.samples;
+  const CFG = BENCH3 ? [
+    ['现在', () => {}, () => {}],
+    ['无泛光', () => bloom.enabled = false, () => bloom.enabled = true],
+    ['泛光半', () => bloom.setSize(dbs.x / 2, dbs.y / 2), () => bloom.setSize(dbs.x, dbs.y)],
+    ['无抗锯齿', () => samp(0), () => samp(s0)],
+    ['抗锯齿2', () => samp(2), () => samp(s0)],
+    ['无倒影', () => lake.visible = false, () => lake.visible = true],
+    ['倒影半', () => lrt.setSize(lw >> 1, lh >> 1), () => lrt.setSize(lw, lh)],
+    ['无粒子', () => pts.forEach(o => { o.userData.bv = o.visible; o.visible = false; }), () => pts.forEach(o => o.visible = o.userData.bv)],
+    ['无树枝', () => { fm.visible = false; pre.visible = false; }, () => { fm.visible = true; pre.visible = OPT; }],
+    ['分辨率1.25', () => { renderer.setPixelRatio(1.25); resize(); }, () => { renderer.setPixelRatio(pr0); resize(); }],
+  ] : [
     ['现在', () => {}, () => {}],
     ['优化前', () => { TEST.pool = false; ZC_ON = false; pre.visible = false; fm.material.depthWrite = true; LAKE_RECT.on = false; }, () => { TEST.pool = true; ZC_ON = true; pre.visible = true; fm.material.depthWrite = false; LAKE_RECT.on = true; }],
     ['倒影旧', () => LAKE_RECT.on = false, () => LAKE_RECT.on = true],
@@ -1421,7 +1444,7 @@ if (PERF && qs.get('bench') === '1') (async () => {
     ['无树枝', () => { fm.visible = false; pre.visible = false; }, () => { fm.visible = true; pre.visible = OPT; }],
   ];
   // 先测后半段、最后回头再测一次开头（对照）：分清是"那段画面本身慢"，还是"手机测久了发热变慢"
-  const TS = [2, 104, 88.8, 76.5, 125, -8, 38.9, 60, 2.01], res = { ua: navigator.userAgent, dpr: devicePixelRatio, canvas: renderer.domElement.width + 'x' + renderer.domElement.height, opt: OPT, rows: {} };
+  const TS = BENCH3 ? [2, 13, 18.5, 26.5, 54, 120.5, 123, 143.5, 2.01] : [2, 104, 88.8, 76.5, 125, -8, 38.9, 60, 2.01], res = { ua: navigator.userAgent, dpr: devicePixelRatio, canvas: renderer.domElement.width + 'x' + renderer.domElement.height, opt: OPT, rows: {} };
   log('自动测速：每格是"画一帧要多少毫秒"（16.7 以下 = 能 60 帧），最后一格是实际帧率\n' + res.canvas + ' · ' + CFG.map(c => c[0]).join(' / ') + ' / 实际帧率');
   for (const t of TS) {
     g.freeze(t); for (let k = 0; k < 8; k++) await raf();
@@ -1472,9 +1495,14 @@ function armGesture() {
     if (HOLD.state !== 'wait') return; off();
     HOLD.state = 'go'; HOLD.goAt = performance.now() / 1000; HOLD.liftGo = HOLD.lift;
     unlockAudioSession();
+    // 声音 1.5 秒还没起来（手机上声音没解锁、音轨还没解码完……）：画面先按钟表走，不让灯一直停在那里推不动；
+    //   声音后来起来了，就从画面此刻的位置接上（加上排程的提前量，换到音轨时钟那一下画面不往回跳），之后照常跟着音轨走
+    const wallGo = () => { if (clock.mode !== 'idle') return; clock.mode = 'wall'; clock.wall0 = performance.now() / 1000; clock.from = LAMP0; };
+    const late = setTimeout(wallGo, 1500);
     (async () => {
-      try { await ctx.resume(); await initAudio(); scheduleFrom(LAMP0); clock.mode = 'audio'; }
-      catch (e) { console.warn('音轨失败，改用钟表', e); clock.mode = 'wall'; clock.wall0 = performance.now() / 1000; clock.from = LAMP0; }
+      try { await ctx.resume(); await initAudio(); clearTimeout(late);
+        if (clock.mode === 'wall') { scheduleFrom(Math.max(LAMP0, tNow() + .15 + (ctx.outputLatency || 0))); clock.mode = 'audio'; } else { scheduleFrom(LAMP0); clock.mode = 'audio'; } }
+      catch (e) { console.warn('音轨失败，改用钟表', e); clearTimeout(late); wallGo(); }
     })();
   };
   const down = e => { if (!skip(e)) y0 = e.clientY; };

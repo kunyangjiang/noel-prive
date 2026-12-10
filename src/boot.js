@@ -94,6 +94,8 @@ if (import.meta.env.DEV && q.has('letter')) {   // 只在本机开发时：直�
   // 整条旅程：窗前开场 → 第 1–5 关 → 回到窗前结尾。刷新时接着上次到的那一关（那一段）的开头
   window.__noelJourney = true;
   import('./progress.js').then(({ load }) => {
+    // ?jump=epi（只在本机测试地址）：直接从某一关的开头开始（手机上改不了本地存档，测速用）
+    if (import.meta.env.DEV && q.get('jump')) try { localStorage.setItem('noel-journey', JSON.stringify({ at: q.get('jump'), sub: +q.get('sub') || 0 })); } catch { /* 无妨 */ }
     const p = load();
     import('./nav.js').then(m => m.mountNav());
     if (!p) {   // 从头开始：附加层可以在开场前先放一道门（没有就直接进）；窗前搭好以后由 main.js 收起小鹿
